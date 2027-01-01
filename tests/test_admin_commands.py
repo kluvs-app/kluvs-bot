@@ -77,7 +77,7 @@ def _club_with_admin(user_id, club_id="club-1", session_id="sess-1"):
         "name": "Test Club",
         "discord_channel": "999",
         "members": [{"discord_id": str(user_id), "role": "admin"}],
-        "active_session": {"id": session_id, "book": {"title": "Dune", "author": "Herbert"}},
+        "active_session": {"id": session_id, "book": {"id": 7, "title": "Dune", "author": "Herbert"}},
     }
 
 
@@ -1111,16 +1111,69 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["session_update"]["func"](interaction, due_date="2026-06-01")
         self.bot.api.update_session.assert_called_once_with("sess-1", {"due_date": "2026-06-01"})
 
-    async def test_session_update_book_fields(self):
+    async def _change_book(self, book, wait=None, **kwargs):
+        """Runs /session_update with a book on a session that has a due date."""
         interaction = _make_interaction(user_id="111")
-        self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.update_session.return_value = {"success": True}
-        await self.commands["session_update"]["func"](
-            interaction, book_title="Foundation", book_author="Asimov"
-        )
-        self.bot.api.update_session.assert_called_once_with(
-            "sess-1", {"book": {"title": "Foundation", "author": "Asimov"}}
-        )
+        club = _club_with_admin("111")
+        club["active_session"]["due_date"] = "2026-06-15"
+        self.bot.api.find_club_in_channel.return_value = club
+        with patch.object(discord.ui.View, "wait", wait or _auto_confirm()):
+            await self.commands["session_update"]["func"](interaction, book=book, **kwargs)
+        return interaction
+
+    async def test_session_update_book(self):
+        """Changing the book replaces the session, importing the book if needed."""
+        cases = [
+            ("kluvs:42", {}, "2026-06-15"),
+            ("hardcover:312460", {}, "2026-06-15"),
+            ("google:abc_12-3", {"due_date": "2026-07-01"}, "2026-07-01"),
+        ]
+        for book, kwargs, due_date in cases:
+            with self.subTest(book=book):
+                self.bot.api.import_book = AsyncMock(return_value={"book": {"id": 42}})
+                self.bot.api.create_session.reset_mock()
+                await self._change_book(book, **kwargs)
+                session_data = dict(self.bot.api.create_session.call_args.args[0])
+                self.assertNotIn(session_data.pop("id"), (None, "", "sess-1"))
+                self.assertEqual(session_data, {
+                    "club_id": "club-1",
+                    "book_id": 42,
+                    "replaces_session_id": "sess-1",
+                    "due_date": due_date,
+                })
+                self.assertEqual(self.bot.api.import_book.await_count, 0 if book == "kluvs:42" else 1)
+        self.bot.api.update_session.assert_not_called()
+
+    async def test_session_update_book_cancelled(self):
+        self.bot.api.import_book = AsyncMock()
+        await self._change_book("hardcover:312460", wait=_no_confirm())
+        self.bot.api.import_book.assert_not_called()
+        self.bot.api.create_session.assert_not_called()
+
+    async def test_session_update_same_book(self):
+        """Picking the current book never replaces the session."""
+        self.bot.api.import_book = AsyncMock(return_value={"book": {"id": 7}})
+        for book in ["kluvs:7", "hardcover:312460"]:
+            with self.subTest(book=book):
+                interaction = await self._change_book(book)
+                self.assertIn("already the current book", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_session.assert_not_called()
+
+        await self._change_book("kluvs:7", due_date="2026-07-01")
+        self.bot.api.update_session.assert_called_once_with("sess-1", {"due_date": "2026-07-01"})
+        self.bot.api.create_session.assert_not_called()
+
+    async def test_session_update_book_errors(self):
+        self.bot.api.import_book = AsyncMock(side_effect=APIError("unavailable"))
+        interaction = await self._change_book("hardcover:312460")
+        self.assertIn("the session wasn't changed", interaction.followup.send.call_args.args[0])
+        interaction = await self._change_book("Dune")
+        self.assertIn("❌ Invalid book selection", interaction.followup.send.call_args.args[0])
+        self.bot.api.create_session.assert_not_called()
+
+        self.bot.api.create_session.side_effect = APIError("replace failed")
+        interaction = await self._change_book("kluvs:42")
+        self.assertIn("❌ Failed to update session", interaction.followup.send.call_args.args[0])
 
     async def test_session_update_no_args(self):
         interaction = _make_interaction(user_id="111")

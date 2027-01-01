@@ -166,8 +166,10 @@ Updates the active session. At least one of `due_date` or `book` required.
 
 **Parameters**:
 - `due_date` — Session due date in YYYY-MM-DD format
-- `book` — Book title and author (autocomplete-enabled)
+- `book` — The new book, selected from autocomplete. Changing the book replaces the session: its discussions and history are deleted, and members marked as reading carry over. The due date carries over unless you give a new one.
 - `channel` — Optional target channel ID
+
+**Confirmation**: Changing the book requires clicking **Confirm**
 
 **Examples**:
 ```

@@ -2,6 +2,7 @@
 Admin commands (version, server, club, member, session management)
 """
 import re
+import uuid
 from datetime import datetime, timedelta
 from typing import Literal
 import discord
@@ -17,6 +18,7 @@ _DISC_ID_RE = re.compile(r"discussion_id:(\S+)")
 
 # Value of a book autocomplete choice: the ID's type, then the ID.
 _BOOK_CHOICE_RE = re.compile(r"(kluvs|hardcover):([0-9]+)|(google):([\w-]+)", re.ASCII)
+_INVALID_BOOK = "❌ Invalid book selection. Please use the autocomplete dropdown."
 
 
 async def discussion_autocomplete(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
@@ -136,6 +138,29 @@ def setup_admin_commands(bot):
         await send_ephemeral(interaction,prompt, view=view)
         await view.wait()
         return view.confirmed
+
+    async def _get_book_id(interaction: discord.Interaction, match: re.Match, outcome: str):
+        """
+        Returns the Kluvs ID of a book choice, importing the book if needed.
+        If that fails, sends an error ending in `outcome` and returns None.
+        """
+        id_type = match[1] or match[3]
+        source_id = match[2] or match[4]
+        if id_type == "kluvs":
+            return int(source_id)
+        try:
+            if id_type == "hardcover":
+                detail = await bot.api.import_book(hardcover_book_id=int(source_id))
+            else:
+                detail = await bot.api.import_book(google_volume_id=source_id)
+        except ResourceNotFoundError:
+            await send_ephemeral(interaction, f"❌ That book couldn't be found, so {outcome}. Please pick another one.")
+            return None
+        except APIError as e:
+            print(f"[ERROR] import_book failed for {match[0]}: {e}")
+            await send_ephemeral(interaction, f"❌ That book couldn't be added right now, so {outcome}. Please try again shortly.")
+            return None
+        return detail["book"]["id"]
 
     # ── Version ──────────────────────────────────────────────────────────────
 
@@ -851,27 +876,11 @@ def setup_admin_commands(bot):
 
         match = _BOOK_CHOICE_RE.fullmatch(book)
         if not match:
-            await send_ephemeral(interaction,"❌ Invalid book selection. Please use the autocomplete dropdown.")
+            await send_ephemeral(interaction, _INVALID_BOOK)
             return
-        id_type = match[1] or match[3]
-        source_id = match[2] or match[4]
-
-        if id_type == "kluvs":
-            book_id = int(source_id)
-        else:
-            try:
-                if id_type == "hardcover":
-                    detail = await bot.api.import_book(hardcover_book_id=int(source_id))
-                else:
-                    detail = await bot.api.import_book(google_volume_id=source_id)
-            except ResourceNotFoundError:
-                await send_ephemeral(interaction, "❌ That book couldn't be found, so no session was created. Please pick another one.")
-                return
-            except APIError as e:
-                print(f"[ERROR] import_book failed for {book}: {e}")
-                await send_ephemeral(interaction, "❌ That book couldn't be added right now, so no session was created. Please try again shortly.")
-                return
-            book_id = detail["book"]["id"]
+        book_id = await _get_book_id(interaction, match, "no session was created")
+        if book_id is None:
+            return
 
         session_data = {
             "club_id": club_data["id"],
@@ -893,17 +902,16 @@ def setup_admin_commands(bot):
     @bot.tree.command(name="session_update", description="Update the active reading session")
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.guild_only()
+    @app_commands.autocomplete(book=book_autocomplete)
     @app_commands.describe(
         due_date="The new due date (YYYY-MM-DD format)",
-        book_title="The new book title",
-        book_author="The new book author",
+        book="Search and select a new book (replaces the session)",
         channel="The channel containing the club (defaults to current channel)"
     )
     async def session_update(
         interaction: discord.Interaction,
         due_date: str = None,
-        book_title: str = None,
-        book_author: str = None,
+        book: str = None,
         channel: discord.TextChannel = None
     ):
         """Updates the active session."""
@@ -923,22 +931,69 @@ def setup_admin_commands(bot):
             await send_ephemeral(interaction,"❌ No active session found in that channel.")
             return
 
-        session_id = club_data["active_session"]["id"]
-        update = {}
-        if due_date and due_date.strip():
-            update["due_date"] = due_date.strip()
-        if book_title and book_author and book_title.strip() and book_author.strip():
-            update["book"] = {
-                "title": book_title.strip(),
-                "author": book_author.strip()
-            }
-        if not update:
-            await send_ephemeral(interaction,
-                "❌ Provide at least a due date or both book title and author."
-            )
+        active_session = club_data["active_session"]
+        session_id = active_session["id"]
+        due_date = due_date.strip() if due_date else None
+        if not due_date and not book:
+            await send_ephemeral(interaction, "❌ Provide at least a due date or a book.")
             return
+
+        if book:
+            match = _BOOK_CHOICE_RE.fullmatch(book)
+            if not match:
+                await send_ephemeral(interaction, _INVALID_BOOK)
+                return
+            current_book = active_session["book"]
+            if book != f"kluvs:{current_book['id']}":
+                confirmed = await _confirm(
+                    interaction,
+                    f"⚠️ Changing the book replaces the current session for **{current_book['title']}** and "
+                    "permanently deletes its discussions and history. Members marked as reading carry over. "
+                    "Click **Confirm** to proceed or **Cancel** to abort."
+                )
+                if not confirmed:
+                    embed = create_embed(
+                        title="❌ Action Cancelled",
+                        description="No changes were made.",
+                        color_key="error"
+                    )
+                    await send_ephemeral(interaction, embed=embed)
+                    return
+                book_id = await _get_book_id(interaction, match, "the session wasn't changed")
+                if book_id is None:
+                    return
+            else:
+                book_id = current_book["id"]
+
+            if book_id != current_book["id"]:
+                session_data = {
+                    "id": str(uuid.uuid4()),
+                    "club_id": club_data["id"],
+                    "book_id": book_id,
+                    "replaces_session_id": session_id,
+                }
+                new_due_date = due_date or active_session.get("due_date")
+                if new_due_date:
+                    session_data["due_date"] = new_due_date
+                try:
+                    bot.api.create_session(session_data)
+                except APIError as e:
+                    await send_ephemeral(interaction, f"❌ Failed to update session: {e}")
+                    return
+                embed = create_embed(
+                    title="✅ Session Updated",
+                    description="The session now has a new book.",
+                    color_key="success"
+                )
+                await send_ephemeral(interaction, embed=embed)
+                return
+
+            if not due_date:
+                await send_ephemeral(interaction, "❌ That's already the current book. No changes were made.")
+                return
+
         try:
-            bot.api.update_session(session_id, update)
+            bot.api.update_session(session_id, {"due_date": due_date})
             embed = create_embed(
                 title="✅ Session Updated",
                 description="Session details updated successfully.",
