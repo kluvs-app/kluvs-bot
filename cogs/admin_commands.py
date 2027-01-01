@@ -15,6 +15,9 @@ from version import __version__
 # Marker embedded in Discord event descriptions so discussion_sync can match them.
 _DISC_ID_RE = re.compile(r"discussion_id:(\S+)")
 
+# Value of a book autocomplete choice: the ID's type, then the ID.
+_BOOK_CHOICE_RE = re.compile(r"(kluvs|hardcover):([0-9]+)|(google):([\w-]+)", re.ASCII)
+
 
 async def discussion_autocomplete(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
     """Autocomplete discussion IDs from the active session for update/delete commands."""
@@ -51,19 +54,18 @@ async def book_autocomplete(interaction: discord.Interaction, current: str) -> l
 
     choices = []
     for book in books:
-        gid = book.get("external_google_id", "")
-        title = book.get("title", "Unknown")
-        author = book.get("author") or ""
+        title = book["title"]
+        authors = ", ".join(book["authors"])
 
         # Display name shown to the user (max 100 chars)
-        display = f"{title} — {author}" if author else title
+        display = f"{title} — {authors}" if authors else title
 
-        # Value carries registration data: "{gid}|{title}|{author}", max 100 chars.
-        # Budget: 100 - len(gid) - 2 pipes. Author capped at 30; title fills the rest.
-        budget = 100 - len(gid) - 2
-        author_part = author[:min(len(author), 30)] if author else ""
-        title_part = title[:max(1, budget - len(author_part))]
-        value = f"{gid}|{title_part}|{author_part}"
+        if book["book_id"] is not None:
+            value = f"kluvs:{book['book_id']}"
+        elif book["hardcover_book_id"] is not None:
+            value = f"hardcover:{book['hardcover_book_id']}"
+        else:
+            value = f"google:{book['google_volume_id']}"
 
         choices.append(app_commands.Choice(name=display[:100], value=value))
 
@@ -813,7 +815,7 @@ def setup_admin_commands(bot):
     @app_commands.guild_only()
     @app_commands.autocomplete(book=book_autocomplete)
     @app_commands.describe(
-        book="Search and select a book from the library",
+        book="Search and select a book",
         due_date="Reading deadline (YYYY-MM-DD, e.g. 2026-06-01)"
     )
     async def session_create_command(
@@ -847,39 +849,33 @@ def setup_admin_commands(bot):
             )
             return
 
-        # Value from autocomplete is "{external_google_id}|{title}|{author}"
-        parts = book.split("|", 2)
-        if len(parts) != 3 or not parts[1] or not parts[2]:
+        match = _BOOK_CHOICE_RE.fullmatch(book)
+        if not match:
             await send_ephemeral(interaction,"❌ Invalid book selection. Please use the autocomplete dropdown.")
             return
-        gid, title, author = parts
+        id_type = match[1] or match[3]
+        source_id = match[2] or match[4]
 
-        # Fetch full book details (including edition, year, isbn, etc) from Google Books
-        full_book_data = None
-        try:
-            search_results = await bot.api.search_books(title)
-            for result in search_results:
-                if result.get("external_google_id") == gid:
-                    full_book_data = result
-                    break
-        except Exception as e:
-            print(f"[WARNING] Failed to fetch full book details: {e}")
-
-        # Register (or retrieve) the book in the local DB with enrichment data
-        register_kwargs = {"external_google_id": gid}
-        if full_book_data:
-            register_kwargs.update({
-                "edition": full_book_data.get("edition"),
-                "year": full_book_data.get("year"),
-                "isbn": full_book_data.get("isbn"),
-                "page_count": full_book_data.get("page_count"),
-                "image_url": full_book_data.get("image_url"),
-            })
-        registered = await bot.api.register_book(title, author, **register_kwargs)
+        if id_type == "kluvs":
+            book_id = int(source_id)
+        else:
+            try:
+                if id_type == "hardcover":
+                    detail = await bot.api.import_book(hardcover_book_id=int(source_id))
+                else:
+                    detail = await bot.api.import_book(google_volume_id=source_id)
+            except ResourceNotFoundError:
+                await send_ephemeral(interaction, "❌ That book couldn't be found, so no session was created. Please pick another one.")
+                return
+            except APIError as e:
+                print(f"[ERROR] import_book failed for {book}: {e}")
+                await send_ephemeral(interaction, "❌ That book couldn't be added right now, so no session was created. Please try again shortly.")
+                return
+            book_id = detail["book"]["id"]
 
         session_data = {
             "club_id": club_data["id"],
-            "book_id": registered["id"],
+            "book_id": book_id,
             "due_date": due_date,
         }
 
@@ -892,7 +888,7 @@ def setup_admin_commands(bot):
             color_key="success"
         )
         await send_ephemeral(interaction,embed=embed)
-        print(f"[SUCCESS] Created session: [Server: {guild_id}, Club: {club_data['id']}, Book: {registered['id']} '{title}']")
+        print(f"[SUCCESS] Created session: [Server: {guild_id}, Club: {club_data['id']}, Book: {book_id}]")
 
     @bot.tree.command(name="session_update", description="Update the active reading session")
     @app_commands.default_permissions(manage_guild=True)

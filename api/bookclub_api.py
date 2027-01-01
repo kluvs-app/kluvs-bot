@@ -692,66 +692,50 @@ class BookClubAPI:
 
     # Book Methods
     def _search_books_sync(self, query: str) -> List[Dict]:
+        query = query.strip()
         if len(query) < 2:
             return []
-        url = f"{self.functions_url}/book"
+        url = f"{self.functions_url}/book-search"
         try:
-            response = requests.get(url, headers=self.headers, params={"q": query})
+            response = requests.get(url, headers=self.headers, params={"q": query, "limit": 25})
             response.raise_for_status()
-            return response.json().get("books", [])
+            return response.json()["results"]
         except requests.exceptions.RequestException as e:
             self._handle_request_error(e, "book")
 
     async def search_books(self, query: str) -> List[Dict]:
+        """Search for books. Returns the first page of results (up to 25)."""
         return await asyncio.to_thread(self._search_books_sync, query)
 
-    def _register_book_sync(
-        self,
-        title: str,
-        author: str,
-        external_google_id: str = None,
-        edition: str = None,
-        year: int = None,
-        isbn: str = None,
-        page_count: int = None,
-        image_url: str = None,
-    ) -> Dict:
-        url = f"{self.functions_url}/book"
-        data: Dict = {"title": title, "author": author}
-        if external_google_id:
-            data["external_google_id"] = external_google_id
-        if edition:
-            data["edition"] = edition
-        if year:
-            data["year"] = year
-        if isbn:
-            data["isbn"] = isbn
-        if page_count:
-            data["page_count"] = page_count
-        if image_url:
-            data["image_url"] = image_url
+    def _import_book_sync(self, hardcover_book_id: int = None, google_volume_id: str = None) -> Dict:
+        url = f"{self.functions_url}/book-import"
+        if hardcover_book_id is not None:
+            data: Dict = {"hardcover_book_id": hardcover_book_id}
+        else:
+            data = {"google_volume_id": google_volume_id}
         try:
             response = requests.post(url, headers=self.headers, json=data)
             response.raise_for_status()
-            return response.json()["book"]
+            return response.json()
         except requests.exceptions.RequestException as e:
             self._handle_request_error(e, "book")
 
-    async def register_book(
-        self,
-        title: str,
-        author: str,
-        external_google_id: str = None,
-        edition: str = None,
-        year: int = None,
-        isbn: str = None,
-        page_count: int = None,
-        image_url: str = None,
-    ) -> Dict:
-        return await asyncio.to_thread(
-            self._register_book_sync,
-            title, author, external_google_id, edition, year, isbn, page_count, image_url
-        )
+    async def import_book(self, hardcover_book_id: int = None, google_volume_id: str = None) -> Dict:
+        """
+        Add a book to the library, or get it if it's already there.
+
+        Args:
+            hardcover_book_id: Hardcover book ID. Pass this or google_volume_id, not both.
+            google_volume_id: Google Books volume ID
+
+        Returns:
+            Dict containing the book's details, with its Kluvs ID in ["book"]["id"]
+
+        Raises:
+            ResourceNotFoundError: If the source has no book with that ID
+            APIError: For other API errors. Nothing was saved if the source is unavailable.
+        """
+        return await asyncio.to_thread(self._import_book_sync, hardcover_book_id, google_volume_id)
 
     def create_discussion(self, discussion_data: Dict) -> Dict:
         """
