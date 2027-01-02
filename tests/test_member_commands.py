@@ -87,7 +87,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         call_args = interaction.followup.send.call_args
         self.assertIn('embed', call_args.kwargs)
         embed = call_args.kwargs['embed']
-        self.assertIn('Welcome to the Club', embed.title)
+        self.assertIn('Welcome to the club', embed.title)
 
     async def test_join_command_member_of_another_club(self):
         """Joining adds the club and leaves the rest of the member's profile alone"""
@@ -127,7 +127,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         # Verify error message was sent
         interaction.followup.send.assert_called_once()
         call_args = interaction.followup.send.call_args
-        self.assertIn('No book club found', call_args.args[0])
+        self.assertIn('no book club', call_args.args[0])
 
     async def test_join_command_already_member(self):
         """Test the join command when user is already a member"""
@@ -227,7 +227,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         call_args = interaction.followup.send.call_args
         self.assertIn('embed', call_args.kwargs)
         embed = call_args.kwargs['embed']
-        self.assertIn('See You Later', embed.title)
+        self.assertIn('See you later', embed.title)
 
     async def test_leave_command_with_multiple_clubs(self):
         """Test the leave command when user is in multiple clubs"""
@@ -337,7 +337,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         # Verify error message was sent
         interaction.followup.send.assert_called_once()
         call_args = interaction.followup.send.call_args
-        self.assertIn('No book club found', call_args.args[0])
+        self.assertIn('no book club', call_args.args[0])
 
     async def test_leave_command_dm_not_allowed(self):
         """Test that leave command fails in DM"""

@@ -69,7 +69,7 @@ class TestGeneralCommandsComprehensive(unittest.IsolatedAsyncioTestCase):
         embed = call_args.kwargs['embed']
 
         # Verify embed properties
-        self.assertIn("Kluvs Orientation", embed.title)
+        self.assertIn("Getting started with Kluvs", embed.title)
         self.assertIn("book club", embed.description)
 
     async def test_usage_command(self):
@@ -102,7 +102,7 @@ class TestGeneralCommandsComprehensive(unittest.IsolatedAsyncioTestCase):
         embed = call_args.kwargs['embed']
 
         # Verify embed properties
-        self.assertIn("Kluvs Commands", embed.title)
+        self.assertIn("Kluvs commands", embed.title)
         self.assertIn("commands available", embed.description)
 
     async def test_help_command_has_reading_commands(self):
@@ -140,7 +140,7 @@ class TestGeneralCommandsComprehensive(unittest.IsolatedAsyncioTestCase):
 
         # Check that reading commands are present
         fields_text = ' '.join([f.name for f in embed.fields])
-        self.assertIn('Reading Commands', fields_text)
+        self.assertIn('Reading', fields_text)
 
 
 if __name__ == '__main__':

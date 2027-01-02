@@ -38,7 +38,6 @@ tests/
 ├── test_message_handler.py                   # Event handler tests
 ├── test_message_handler_comprehensive.py     # Comprehensive message handler tests
 ├── test_schedulers.py                        # Scheduled task tests
-├── test_schedulers_comprehensive.py          # Comprehensive scheduler tests
 ├── test_openai_service.py                    # OpenAI service tests
 ├── test_config.py                            # Configuration tests
 ├── test_embeds.py                            # Embed utility tests

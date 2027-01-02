@@ -22,11 +22,6 @@ def setup_session_commands(bot):
         """
         Helper function to get active session data
         """
-        # Ensure we're in a guild
-        if not interaction.guild_id:
-            await interaction.followup.send("❌ This command can only be used in a Discord server, not in DMs.")
-            return None, None
-        
         guild_id = str(interaction.guild_id)
         channel_id = str(interaction.channel_id)
         
@@ -52,7 +47,7 @@ def setup_session_commands(bot):
     async def book_command(interaction: discord.Interaction):
         if not interaction.guild_id:
             await interaction.response.send_message(
-                "❌ This command can only be used in a Discord server, not in DMs.", 
+                "This command only works in a Discord server, not in DMs.",
                 ephemeral=True
             )
             return
@@ -67,13 +62,13 @@ def setup_session_commands(bot):
         book = session['book']
         
         embed = create_embed(
-            title="📚 Current Book",
+            title="Current book",
             description=f"**{book['title']}**",
             color_key="info",
             fields=[
                 {"name": "Author", "value": f"{book['author']}"}
             ],
-            footer="Happy reading! 📖"
+            footer="Happy reading."
         )
         
         # Add extra book details if available
@@ -89,7 +84,7 @@ def setup_session_commands(bot):
     async def due_date_command(interaction: discord.Interaction):
         if not interaction.guild_id:
             await interaction.response.send_message(
-                "❌ This command can only be used in a Discord server, not in DMs.", 
+                "This command only works in a Discord server, not in DMs.",
                 ephemeral=True
             )
             return
@@ -103,8 +98,8 @@ def setup_session_commands(bot):
         due_date = session['due_date']
         
         embed = create_embed(
-            title="📅 Due Date",
-            description=f"Session due date: **{due_date}**",
+            title="Due date",
+            description=f"This session is due on **{due_date}**.",
             color_key="warning"
         )
         await interaction.followup.send(embed=embed)
@@ -114,7 +109,7 @@ def setup_session_commands(bot):
     async def session_command(interaction: discord.Interaction):
         if not interaction.guild_id:
             await interaction.response.send_message(
-                "❌ This command can only be used in a Discord server, not in DMs.", 
+                "This command only works in a Discord server, not in DMs.",
                 ephemeral=True
             )
             return
@@ -139,7 +134,7 @@ def setup_session_commands(bot):
                 "inline": True
             },
             {
-                "name": "Due Date",
+                "name": "Due date",
                 "value": f"{session['due_date']}",
                 "inline": False
             }
@@ -154,10 +149,10 @@ def setup_session_commands(bot):
             })
         
         embed = create_embed(
-            title="📚 Current Session Details",
+            title="Current session",
             color_key="info",
             fields=fields,
-            footer="Keep reading! 📖"
+            footer="Happy reading."
         )
         await interaction.followup.send(embed=embed)
 
@@ -166,7 +161,7 @@ def setup_session_commands(bot):
     async def discussions_command(interaction: discord.Interaction):
         if not interaction.guild_id:
             await interaction.response.send_message(
-                "❌ This command can only be used in a Discord server, not in DMs.", 
+                "This command only works in a Discord server, not in DMs.",
                 ephemeral=True
             )
             return
@@ -198,10 +193,10 @@ def setup_session_commands(bot):
             })
         
         embed = create_embed(
-            title="📚 Book Discussion Details",
+            title="Discussions",
             color_key="info",
             fields=fields,
-            footer="Don't stop reading! 📖"
+            footer="Happy reading."
         )
         await interaction.followup.send(embed=embed)
     
@@ -211,7 +206,7 @@ def setup_session_commands(bot):
         """Ask OpenAI for a summary of the active book."""
         if not interaction.guild_id:
             await interaction.response.send_message(
-                "❌ This command can only be used in a Discord server, not in DMs.", 
+                "This command only works in a Discord server, not in DMs.",
                 ephemeral=True
             )
             return
@@ -228,7 +223,7 @@ def setup_session_commands(bot):
             f"What is {book_title} about?"
         )
         embed = create_embed(
-            title="🤖 Book Summary",
+            title="Book summary",
             description=response,
             color_key="info"
         )

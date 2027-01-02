@@ -25,7 +25,7 @@ COLORS = {
 }
 
 # Message templates
-GREETINGS = ['I am Kluvs', '👀', 'Let\'s get reading!']
+GREETINGS = ["Hi, I'm Kluvs.", "Let's get reading."]
 REACTIONS = ['⚡️', '👽', '🍄', '🌙', '🔥', '👾', '🦉', '🐺', '🍁']
 
 # Daily reading reminders

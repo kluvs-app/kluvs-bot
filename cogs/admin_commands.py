@@ -31,7 +31,7 @@ _DISC_ID_RE = re.compile(r"discussion_id:(\S+)")
 
 # Value of a book autocomplete choice: the ID's type, then the ID.
 _BOOK_CHOICE_RE = re.compile(r"(kluvs|hardcover):([0-9]+)|(google):([\w-]+)", re.ASCII)
-_INVALID_BOOK = "❌ Invalid book selection. Please use the autocomplete dropdown."
+_INVALID_BOOK = "We don't recognize that book. Search for it and pick one from the list."
 _INVALID_TIMEZONE = "We don't know that time zone. Pick one from the list, such as `America/New_York`."
 
 
@@ -146,7 +146,7 @@ def setup_admin_commands(bot):
             @discord.ui.button(label="Confirm", style=discord.ButtonStyle.red)
             async def confirm_button(self, button_interaction: discord.Interaction, button: discord.ui.Button):
                 if button_interaction.user.id != interaction.user.id:
-                    await button_interaction.response.send_message("❌ You can't use this button.")
+                    await button_interaction.response.send_message("You can't use this button.")
                     return
                 self.confirmed = True
                 for item in self.children:
@@ -157,7 +157,7 @@ def setup_admin_commands(bot):
             @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
             async def cancel_button(self, button_interaction: discord.Interaction, button: discord.ui.Button):
                 if button_interaction.user.id != interaction.user.id:
-                    await button_interaction.response.send_message("❌ You can't use this button.")
+                    await button_interaction.response.send_message("You can't use this button.")
                     return
                 for item in self.children:
                     item.disabled = True
@@ -184,7 +184,7 @@ def setup_admin_commands(bot):
             else:
                 detail = await bot.api.import_book(google_volume_id=source_id)
         except ResourceNotFoundError:
-            await send_ephemeral(interaction, f"❌ That book couldn't be found, so {outcome}. Please pick another one.")
+            await send_ephemeral(interaction, f"We couldn't find that book, so {outcome}. Pick another one.")
             return None
         except APIError as e:
             await handle_command_error(interaction, e, f"add that book, so {outcome}")
@@ -225,7 +225,7 @@ def setup_admin_commands(bot):
     async def version(interaction: discord.Interaction):
         """Displays the current bot version"""
         embed = create_embed(
-            title=f"📚 Kluvs Bot version: v{__version__}",
+            title=f"Kluvs bot v{__version__}",
             color_key="blank",
             timestamp=True
         )
@@ -243,18 +243,18 @@ def setup_admin_commands(bot):
             club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, str(interaction.guild_id))
             if not await _can_manage_clubs(interaction, club_data):
                 await interaction.response.send_message(
-                    "❌ You need to be a guild owner or club admin to use this command.",
+                    "You need to be a club admin or owner to do that.",
                     ephemeral=True
                 )
                 return
 
         embed = create_embed(
-            title="📖 Admin Commands Reference",
+            title="Admin commands",
             description="Commands for managing your book club",
             color_key="info",
             fields=[
                 {
-                    "name": "🔧 Setup & Server",
+                    "name": "Setup and server",
                     "value": (
                         "`/setup` — First-run wizard: register server and create a club\n"
                         "`/server_register` — Register this Discord server\n"
@@ -264,7 +264,7 @@ def setup_admin_commands(bot):
                     "inline": False
                 },
                 {
-                    "name": "📚 Club Management",
+                    "name": "Clubs",
                     "value": (
                         "`/club_create` — Create a new book club\n"
                         "`/club_update` — Update club details\n"
@@ -273,7 +273,7 @@ def setup_admin_commands(bot):
                     "inline": False
                 },
                 {
-                    "name": "👥 Member Management",
+                    "name": "Members",
                     "value": (
                         "`/member_add` — Add a member to the club\n"
                         "`/member_remove` — Remove a member\n"
@@ -282,7 +282,7 @@ def setup_admin_commands(bot):
                     "inline": False
                 },
                 {
-                    "name": "📖 Session Management",
+                    "name": "Sessions",
                     "value": (
                         "`/session_create` — Create a reading session\n"
                         "`/session_update` — Update session\n"
@@ -291,7 +291,7 @@ def setup_admin_commands(bot):
                     "inline": False
                 },
                 {
-                    "name": "💬 Discussion Management",
+                    "name": "Discussions",
                     "value": (
                         "`/discussion_add` — Add a discussion and create a Discord event\n"
                         "`/discussion_update` — Update an existing discussion\n"
@@ -301,12 +301,12 @@ def setup_admin_commands(bot):
                     "inline": False
                 },
                 {
-                    "name": "ℹ️ Other",
+                    "name": "Other",
                     "value": "`/version` — Show bot version",
                     "inline": False
                 }
             ],
-            footer="Use a command name for more details via Discord's help menu"
+            footer="Type / and a command's name to see its options"
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -324,10 +324,9 @@ def setup_admin_commands(bot):
         # Fail fast: check if a club already exists in this channel before deferring
         if await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id):
             embed = create_embed(
-                title="❌ Club Already Exists",
+                title="This channel already has a club",
                 description=(
-                    "This channel is already hosting a book club. "
-                    "Please use a different channel or delete the existing club first."
+                    "Use a different channel, or delete the existing club first."
                 ),
                 color_key="error"
             )
@@ -368,25 +367,25 @@ def setup_admin_commands(bot):
             return
 
         embed = create_embed(
-            title="🎉 Welcome to your book club!",
+            title="Your book club is ready",
             description=(
-                f"**{club_name}** has been created in {interaction.channel.mention}.\n\n"
-                "Here's what to do next:"
+                f"**{club_name}** now lives in {interaction.channel.mention}.\n\n"
+                "Here's what to do next."
             ),
             color_key="success",
             fields=[
                 {
-                    "name": "📖 Admin — pick your first book",
+                    "name": "Admins: pick your first book",
                     "value": "Use `/session_create` to start your first reading session and choose what the club reads.",
                     "inline": False,
                 },
                 {
-                    "name": "👥 Everyone else — join the club",
-                    "value": "Type `/join` to get on the roster so you can track progress and participate in discussions.",
+                    "name": "Everyone else: join the club",
+                    "value": "Use `/join` to become a member and take part in discussions.",
                     "inline": False,
                 },
                 {
-                    "name": "📚 Other useful commands",
+                    "name": "Other useful commands",
                     "value": (
                         "`/session` — view the current session\n"
                         "`/book` — see the current book\n"
@@ -397,7 +396,7 @@ def setup_admin_commands(bot):
                     "inline": False,
                 },
             ],
-            footer="Happy reading! 📖"
+            footer="Happy reading."
         )
         await interaction.followup.send(embed=embed, ephemeral=False)
 
@@ -412,8 +411,8 @@ def setup_admin_commands(bot):
         try:
             await _ensure_server_registered(interaction.guild)
             embed = create_embed(
-                title="✅ Server Registered",
-                description=f"**{interaction.guild.name}** has been registered.",
+                title="Server registered",
+                description=f"**{interaction.guild.name}** is registered with Kluvs.",
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -430,8 +429,8 @@ def setup_admin_commands(bot):
         try:
             await asyncio.to_thread(bot.api.update_server, str(interaction.guild_id), name)
             embed = create_embed(
-                title="✅ Server Updated",
-                description=f"Server name updated to **{name}**.",
+                title="Server updated",
+                description=f"The server's name is now **{name}**.",
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -446,13 +445,12 @@ def setup_admin_commands(bot):
         await interaction.response.defer(ephemeral=True)
         confirmed = await _confirm(
             interaction,
-            "⚠️ This will remove this server's registration from Kluvs. If it still has clubs, delete them first. "
-            "Click **Confirm** to proceed or **Cancel** to abort."
+            "This will remove this server's registration from Kluvs. If it still has clubs, delete them first."
         )
         if not confirmed:
             embed = create_embed(
-                title="❌ Action Cancelled",
-                description="No changes were made.",
+                title="Cancelled",
+                description="Nothing was changed.",
                 color_key="error"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -460,7 +458,7 @@ def setup_admin_commands(bot):
         try:
             await asyncio.to_thread(bot.api.delete_server, str(interaction.guild_id))
             embed = create_embed(
-                title="✅ Server Deleted",
+                title="Server removed",
                 description="This server is no longer registered with Kluvs.",
                 color_key="success"
             )
@@ -468,11 +466,9 @@ def setup_admin_commands(bot):
         except APIError as e:
             if "existing clubs" in str(e).lower():
                 embed = create_embed(
-                    title="❌ Cannot Delete Server",
+                    title="This server still has clubs",
                     description=(
-                        "This server still contains active book clubs. "
-                        "To prevent accidental data loss, please use `/club_delete` on each club individually "
-                        "before removing the server registration."
+                        "Use `/club_delete` in each club's channel first, then try again."
                     ),
                     color_key="error"
                 )
@@ -496,20 +492,20 @@ def setup_admin_commands(bot):
         guild_id = str(interaction.guild_id)
 
         if not name or not name.strip():
-            await send_ephemeral(interaction,"❌ Please provide a club name.")
+            await send_ephemeral(interaction,"Enter a name for the club.")
             return
 
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be a club admin or owner to use this command.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
         if club_data:
             await send_ephemeral(interaction,
-                "❌ This channel is already hosting a book club. "
-                "Please use a different channel or delete the existing club first."
+                "This channel already has a book club. "
+                "Use a different channel, or delete the existing club first."
             )
             return
         try:
@@ -534,8 +530,8 @@ def setup_admin_commands(bot):
                 guild_id
             )
             embed = create_embed(
-                title="✅ Club Created",
-                description=f"Book club **{name}** created in <#{channel_id}>. You are the owner.",
+                title="Club created",
+                description=f"**{name}** now lives in <#{channel_id}>. You're the owner.",
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -565,12 +561,12 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be a club admin or owner to use this command.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
         if not club_data:
-            await send_ephemeral(interaction,"❌ No book club found in that channel.")
+            await send_ephemeral(interaction,"There's no book club in that channel.")
             return
 
         update = {}
@@ -580,14 +576,14 @@ def setup_admin_commands(bot):
             update["discord_channel"] = str(new_channel.id)
         if not update:
             await send_ephemeral(interaction,
-                "❌ Provide at least a new name or new channel."
+                "Enter a new name or pick a new channel."
             )
             return
         try:
             await asyncio.to_thread(bot.api.update_club, club_data["id"], update, guild_id)
             embed = create_embed(
-                title="✅ Club Updated",
-                description="Club details updated successfully.",
+                title="Club updated",
+                description="Your changes are saved.",
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -610,23 +606,22 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be a club admin or owner to use this command.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
         if not club_data:
-            await send_ephemeral(interaction,"❌ No book club found in that channel.")
+            await send_ephemeral(interaction,"There's no book club in that channel.")
             return
 
         confirmed = await _confirm(
             interaction,
-            f"⚠️ This will delete **{club_data['name']}** and all its data. "
-            "Click **Confirm** to proceed or **Cancel** to abort."
+            f"This will delete **{club_data['name']}** and all its data."
         )
         if not confirmed:
             embed = create_embed(
-                title="❌ Action Cancelled",
-                description="No changes were made.",
+                title="Cancelled",
+                description="Nothing was changed.",
                 color_key="error"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -635,7 +630,7 @@ def setup_admin_commands(bot):
             await asyncio.to_thread(bot.api.delete_club, club_data["id"], guild_id)
             event_warning = await _remove_events(interaction, _discussion_ids(club_data))
             embed = create_embed(
-                title="✅ Club Deleted",
+                title="Club deleted",
                 description=f"**{club_data['name']}** has been deleted." + event_warning,
                 color_key="success"
             )
@@ -648,28 +643,28 @@ def setup_admin_commands(bot):
     @bot.tree.command(name="link_club", description="Link a club you created on the Kluvs dashboard to this Discord channel")
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.guild_only()
-    @app_commands.describe(club_id="The UUID of the club from the Kluvs dashboard")
+    @app_commands.describe(club_id="The club's ID from the Kluvs dashboard")
     async def link_club(interaction: discord.Interaction, club_id: str):
         await interaction.response.defer(ephemeral=True)
 
         try:
             club_data = await asyncio.to_thread(bot.api.get_club_by_uuid, club_id)
         except ResourceNotFoundError:
-            await send_ephemeral(interaction, "❌ Club not found. Check the UUID and try again.")
+            await send_ephemeral(interaction, "We couldn't find that club. Check the ID and try again.")
             return
         except APIError as e:
             await handle_command_error(interaction, e, "look up the club")
             return
 
         if club_data.get("discord_channel"):
-            await send_ephemeral(interaction, "❌ This club is already linked to a Discord channel.")
+            await send_ephemeral(interaction, "This club is already linked to a Discord channel.")
             return
 
         caller = await asyncio.to_thread(bot.api.get_member_by_discord_id, str(interaction.user.id))
         if not caller:
             await send_ephemeral(interaction,
-                "❌ Your Discord account isn't linked to a Kluvs account. "
-                "Please sign in on the Kluvs dashboard and link your Discord account first."
+                "Your Discord account isn't linked to a Kluvs account. "
+                "Sign in on the Kluvs dashboard and link it first."
             )
             return
 
@@ -678,7 +673,7 @@ def setup_admin_commands(bot):
             None
         )
         if caller_role not in ("admin", "owner"):
-            await send_ephemeral(interaction, "❌ You must be a club admin or owner to link it to Discord.")
+            await send_ephemeral(interaction, "You need to be an admin or owner of that club to link it.")
             return
 
         try:
@@ -700,8 +695,8 @@ def setup_admin_commands(bot):
 
         club_name = club_data.get("name", club_id)
         embed = create_embed(
-            title="✅ Club Linked",
-            description=f"Club **{club_name}** is now linked to {interaction.channel.mention}.",
+            title="Club linked",
+            description=f"**{club_name}** is now linked to {interaction.channel.mention}.",
             color_key="success"
         )
         await send_ephemeral(interaction, embed=embed)
@@ -725,12 +720,12 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be a club admin or owner to use this command.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
         if not club_data:
-            await send_ephemeral(interaction,"❌ No book club found in that channel.")
+            await send_ephemeral(interaction,"There's no book club in that channel.")
             return
         try:
             existing = await asyncio.to_thread(bot.api.get_member_by_discord_id, str(member.id))
@@ -746,8 +741,8 @@ def setup_admin_commands(bot):
                     "clubs": [club_data["id"]]
                 })
             embed = create_embed(
-                title="✅ Member Added",
-                description=f"**{member.display_name}** has been added to the club.",
+                title="Member added",
+                description=f"**{member.display_name}** is now in the club.",
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -771,28 +766,28 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be a club admin or owner to use this command.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
         if not club_data:
-            await send_ephemeral(interaction,"❌ No book club found in that channel.")
+            await send_ephemeral(interaction,"There's no book club in that channel.")
             return
 
         try:
             member_data = await asyncio.to_thread(bot.api.get_member_by_discord_id, str(member.id))
             if not member_data:
                 await send_ephemeral(interaction,
-                    f"❌ **{member.display_name}** is not registered in the bot.",
+                    f"**{member.display_name}** isn't on Kluvs yet.",
                     ephemeral=True
                 )
                 return
             membership = next((c for c in member_data.get("clubs", []) if c["id"] == club_data["id"]), None)
             if not membership:
-                await send_ephemeral(interaction,f"❌ **{member.display_name}** is not in this club.")
+                await send_ephemeral(interaction,f"**{member.display_name}** isn't in this club.")
                 return
             if membership.get("role") == "owner":
-                await send_ephemeral(interaction, f"❌ **{member.display_name}** owns this club and can't be removed.")
+                await send_ephemeral(interaction, f"**{member.display_name}** owns this club and can't be removed.")
                 return
         except APIError as e:
             await handle_command_error(interaction, e, "look up that member")
@@ -800,13 +795,12 @@ def setup_admin_commands(bot):
 
         confirmed = await _confirm(
             interaction,
-            f"⚠️ Remove **{member.display_name}** from the club? "
-            "Click **Confirm** to proceed or **Cancel** to abort."
+            f"Remove **{member.display_name}** from the club?"
         )
         if not confirmed:
             embed = create_embed(
-                title="❌ Action Cancelled",
-                description="No changes were made.",
+                title="Cancelled",
+                description="Nothing was changed.",
                 color_key="error"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -814,8 +808,8 @@ def setup_admin_commands(bot):
         try:
             await asyncio.to_thread(bot.api.update_member, member_data["id"], {"remove_from_club": club_data["id"]})
             embed = create_embed(
-                title="✅ Member Removed",
-                description=f"**{member.display_name}** has been removed.",
+                title="Member removed",
+                description=f"**{member.display_name}** is no longer in the club.",
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -846,24 +840,24 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be a club admin or owner to use this command.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
         if not club_data:
-            await send_ephemeral(interaction,"❌ No book club found in that channel.")
+            await send_ephemeral(interaction,"There's no book club in that channel.")
             return
         try:
             member_data = await asyncio.to_thread(bot.api.get_member_by_discord_id, str(member.id))
             if not member_data:
                 await send_ephemeral(interaction,
-                    f"❌ **{member.display_name}** is not registered in the bot.",
+                    f"**{member.display_name}** isn't on Kluvs yet.",
                     ephemeral=True
                 )
                 return
             await asyncio.to_thread(bot.api.update_member, member_data["id"], {"club_roles": {club_data["id"]: role}})
             embed = create_embed(
-                title="✅ Role Updated",
+                title="Role updated",
                 description=f"**{member.display_name}** is now **{role}**.",
                 color_key="success"
             )
@@ -897,7 +891,7 @@ def setup_admin_commands(bot):
 
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be an Admin to create a session.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
@@ -914,7 +908,7 @@ def setup_admin_commands(bot):
             datetime.strptime(due_date, "%Y-%m-%d")
         except ValueError:
             await send_ephemeral(interaction,
-                "❌ Due date must be in **YYYY-MM-DD** format (e.g., `2026-06-01`).",
+                "Enter the due date as YYYY-MM-DD, such as `2026-06-01`.",
                 ephemeral=True
             )
             return
@@ -936,8 +930,8 @@ def setup_admin_commands(bot):
         await asyncio.to_thread(bot.api.create_session, session_data)
 
         embed = create_embed(
-            title="📚 Session Created",
-            description=f"✅ Successfully created a new reading session with deadline {due_date}.",
+            title="Session created",
+            description=f"The new session is due on {due_date}.",
             color_key="success"
         )
         await send_ephemeral(interaction,embed=embed)
@@ -967,19 +961,19 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be a club admin or owner to use this command.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
         if not club_data or not club_data.get("active_session"):
-            await send_ephemeral(interaction,"❌ No active session found in that channel.")
+            await send_ephemeral(interaction,"There's no active session in that channel.")
             return
 
         active_session = club_data["active_session"]
         session_id = active_session["id"]
         due_date = due_date.strip() if due_date else None
         if not due_date and not book:
-            await send_ephemeral(interaction, "❌ Provide at least a due date or a book.")
+            await send_ephemeral(interaction, "Enter a due date or pick a book.")
             return
 
         if book:
@@ -991,14 +985,13 @@ def setup_admin_commands(bot):
             if book != f"kluvs:{current_book['id']}":
                 confirmed = await _confirm(
                     interaction,
-                    f"⚠️ Changing the book replaces the current session for **{current_book['title']}** and "
-                    "permanently deletes its discussions and history. Members marked as reading carry over. "
-                    "Click **Confirm** to proceed or **Cancel** to abort."
+                    f"Changing the book replaces the current session for **{current_book['title']}** and "
+                    "permanently deletes its discussions and history. Members marked as reading carry over."
                 )
                 if not confirmed:
                     embed = create_embed(
-                        title="❌ Action Cancelled",
-                        description="No changes were made.",
+                        title="Cancelled",
+                        description="Nothing was changed.",
                         color_key="error"
                     )
                     await send_ephemeral(interaction, embed=embed)
@@ -1026,7 +1019,7 @@ def setup_admin_commands(bot):
                     return
                 event_warning = await _remove_events(interaction, _discussion_ids(club_data))
                 embed = create_embed(
-                    title="✅ Session Updated",
+                    title="Session updated",
                     description="The session now has a new book." + event_warning,
                     color_key="success"
                 )
@@ -1034,14 +1027,14 @@ def setup_admin_commands(bot):
                 return
 
             if not due_date:
-                await send_ephemeral(interaction, "❌ That's already the current book. No changes were made.")
+                await send_ephemeral(interaction, "That's already the current book, so nothing was changed.")
                 return
 
         try:
             await asyncio.to_thread(bot.api.update_session, session_id, {"due_date": due_date})
             embed = create_embed(
-                title="✅ Session Updated",
-                description="Session details updated successfully.",
+                title="Session updated",
+                description="Your changes are saved.",
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -1064,24 +1057,23 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be a club admin or owner to use this command.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
         if not club_data or not club_data.get("active_session"):
-            await send_ephemeral(interaction,"❌ No active session found in that channel.")
+            await send_ephemeral(interaction,"There's no active session in that channel.")
             return
 
         session_id = club_data["active_session"]["id"]
         confirmed = await _confirm(
             interaction,
-            "⚠️ This will permanently delete the active reading session. "
-            "Click **Confirm** to proceed or **Cancel** to abort."
+            "This will permanently delete the active reading session."
         )
         if not confirmed:
             embed = create_embed(
-                title="❌ Action Cancelled",
-                description="No changes were made.",
+                title="Cancelled",
+                description="Nothing was changed.",
                 color_key="error"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -1090,8 +1082,8 @@ def setup_admin_commands(bot):
             await asyncio.to_thread(bot.api.delete_session, session_id)
             event_warning = await _remove_events(interaction, _discussion_ids(club_data))
             embed = create_embed(
-                title="✅ Session Deleted",
-                description="The active reading session has been deleted." + event_warning,
+                title="Session deleted",
+                description="The active session is gone, along with its discussions." + event_warning,
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -1118,12 +1110,12 @@ def setup_admin_commands(bot):
             return
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be a club admin or owner to use this command.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
         if not club_data or not club_data.get("active_session"):
-            await send_ephemeral(interaction, "❌ No active session found in that channel.")
+            await send_ephemeral(interaction, "There's no active session in that channel.")
             return
 
         active_session = club_data["active_session"]
@@ -1133,13 +1125,12 @@ def setup_admin_commands(bot):
 
         confirmed = await _confirm(
             interaction,
-            f"⚠️ Finish **{book_title}**? {reading_count} member(s) will receive credit. "
-            "Click **Confirm** to proceed or **Cancel** to abort."
+            f"Finish **{book_title}**? {reading_count} member(s) will get credit."
         )
         if not confirmed:
             embed = create_embed(
-                title="❌ Action Cancelled",
-                description="No changes were made.",
+                title="Cancelled",
+                description="Nothing was changed.",
                 color_key="error"
             )
             await send_ephemeral(interaction, embed=embed)
@@ -1149,15 +1140,15 @@ def setup_admin_commands(bot):
             result = await asyncio.to_thread(bot.api.finish_session, session_id)
             members_credited = result.get("members_credited", 0)
             embed = create_embed(
-                title="✅ Session Finished",
-                description=f"**{book_title}** has been marked as finished. {members_credited} member(s) received credit for reading.",
+                title="Session finished",
+                description=f"**{book_title}** is finished. {members_credited} member(s) got credit for reading it.",
                 color_key="success"
             )
             await send_ephemeral(interaction, embed=embed)
         except APIError as e:
             err = str(e)
             if "already finished" in err.lower():
-                await send_ephemeral(interaction, "❌ This session is already finished.")
+                await send_ephemeral(interaction, "This session is already finished.")
             else:
                 await handle_command_error(interaction, e, "finish the session")
 
@@ -1195,19 +1186,19 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be a club admin or owner to use this command.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
         if not club_data or not club_data.get("active_session"):
-            await send_ephemeral(interaction,"❌ No active session found in that channel.")
+            await send_ephemeral(interaction,"There's no active session in that channel.")
             return
 
         try:
             datetime.strptime(date, "%Y-%m-%d")
         except ValueError:
             await send_ephemeral(interaction,
-                "❌ Date must be in **YYYY-MM-DD** format (e.g., `2026-05-15`).",
+                "Enter the date as YYYY-MM-DD, such as `2026-05-15`.",
                 ephemeral=True
             )
             return
@@ -1216,7 +1207,7 @@ def setup_admin_commands(bot):
             datetime.strptime(time, "%H:%M")
         except ValueError:
             await send_ephemeral(interaction,
-                "❌ Time must be in **HH:MM** 24h format (e.g., `18:00`).",
+                "Enter the time in 24-hour format, such as `18:00`.",
                 ephemeral=True
             )
             return
@@ -1228,7 +1219,7 @@ def setup_admin_commands(bot):
 
         if duration <= 0:
             await send_ephemeral(interaction,
-                "❌ Duration must be greater than 0.",
+                "The duration needs to be more than 0 hours.",
                 ephemeral=True
             )
             return
@@ -1266,15 +1257,15 @@ def setup_admin_commands(bot):
                 description=event_description,
             )
         except discord.Forbidden:
-            event_warning = "\n⚠️ Discussion saved, but couldn't create a Discord event — the bot is missing **Manage Events** permission."
+            event_warning = "\n\nWe couldn't create the Discord event. The bot needs the **Manage Events** permission."
         except discord.HTTPException as e:
             logger.exception("Discord event creation failed. The discussion has no event. [guild=%s discussion=%s]", guild_id, disc_id)
             report_error(e, command="discussion_add", guild_id=guild_id)
-            event_warning = "\n⚠️ Discussion saved, but Discord couldn't create the event. Try `/discussion_sync` in a few minutes."
+            event_warning = "\n\nThe discussion is saved, but Discord couldn't create the event. Try `/discussion_sync` in a few minutes."
 
         description = f"Added **{title}** for {to_discord_timestamp(scheduled_at)}, your local time ({resolved_location})"
         embed = create_embed(
-            title="✅ Discussion Added",
+            title="Discussion added",
             description=description + "." + event_warning,
             color_key="success"
         )
@@ -1312,17 +1303,17 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be a club admin or owner to use this command.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
         if not club_data or not club_data.get("active_session"):
-            await send_ephemeral(interaction,"❌ No active session found in that channel.")
+            await send_ephemeral(interaction,"There's no active session in that channel.")
             return
 
         if not any([title, date, time, location]):
             await send_ephemeral(interaction,
-                "❌ Provide at least one field to update (title, date, time, or location)."
+                "Enter at least one change: a title, date, time or location."
             )
             return
 
@@ -1331,7 +1322,7 @@ def setup_admin_commands(bot):
                 datetime.strptime(date, "%Y-%m-%d")
             except ValueError:
                 await send_ephemeral(interaction,
-                    "❌ Date must be in **YYYY-MM-DD** format (e.g., `2026-05-15`).",
+                    "Enter the date as YYYY-MM-DD, such as `2026-05-15`.",
                     ephemeral=True
                 )
                 return
@@ -1341,7 +1332,7 @@ def setup_admin_commands(bot):
                 datetime.strptime(time, "%H:%M")
             except ValueError:
                 await send_ephemeral(interaction,
-                    "❌ Time must be in **HH:MM** 24h format (e.g., `18:00`).",
+                    "Enter the time in 24-hour format, such as `18:00`.",
                     ephemeral=True
                 )
                 return
@@ -1361,7 +1352,7 @@ def setup_admin_commands(bot):
         discussions = session.get("discussions", [])
         current = next((d for d in discussions if d["id"] == discussion_id), None)
         if not current:
-            await send_ephemeral(interaction,"❌ Discussion not found in the active session.")
+            await send_ephemeral(interaction,"We couldn't find that discussion in the active session.")
             return
 
         if date or time:
@@ -1399,7 +1390,7 @@ def setup_admin_commands(bot):
             if updated.get("location"):
                 description += f" ({updated['location']})"
             embed = create_embed(
-                title="✅ Discussion Updated",
+                title="Discussion updated",
                 description=description + "." + event_warning,
                 color_key="success"
             )
@@ -1429,23 +1420,22 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be a club admin or owner to use this command.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
         if not club_data or not club_data.get("active_session"):
-            await send_ephemeral(interaction,"❌ No active session found in that channel.")
+            await send_ephemeral(interaction,"There's no active session in that channel.")
             return
 
         confirmed = await _confirm(
             interaction,
-            "⚠️ This will permanently delete the selected discussion. "
-            "Click **Confirm** to proceed or **Cancel** to abort."
+            "This will permanently delete the selected discussion."
         )
         if not confirmed:
             embed = create_embed(
-                title="❌ Action Cancelled",
-                description="No changes were made.",
+                title="Cancelled",
+                description="Nothing was changed.",
                 color_key="error"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -1455,8 +1445,8 @@ def setup_admin_commands(bot):
             await asyncio.to_thread(bot.api.delete_discussion, discussion_id)
             event_warning = await _remove_events(interaction, {discussion_id})
             embed = create_embed(
-                title="✅ Discussion Deleted",
-                description="The discussion has been removed from the session." + event_warning,
+                title="Discussion deleted",
+                description="The discussion is no longer part of the session." + event_warning,
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -1484,17 +1474,17 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "❌ You need to be a club admin or owner to use this command.",
+                "You need to be a club admin or owner to do that.",
                 ephemeral=True
             )
             return
         if not club_data or not club_data.get("active_session"):
-            await send_ephemeral(interaction,"❌ No active session found in that channel.")
+            await send_ephemeral(interaction,"There's no active session in that channel.")
             return
 
         if default_duration <= 0:
             await send_ephemeral(interaction,
-                "❌ default_duration must be greater than 0.",
+                "The duration needs to be more than 0 hours.",
                 ephemeral=True
             )
             return
@@ -1508,7 +1498,7 @@ def setup_admin_commands(bot):
 
         discussions = session.get("discussions", [])
         if not discussions:
-            await send_ephemeral(interaction,"ℹ️ No discussions found in the active session.")
+            await send_ephemeral(interaction,"No discussions are scheduled in the active session.")
             return
 
         # Build the set of discussion IDs already covered by an existing guild event.
@@ -1516,7 +1506,7 @@ def setup_admin_commands(bot):
             existing_events = await interaction.guild.fetch_scheduled_events()
         except discord.Forbidden:
             await send_ephemeral(interaction,
-                "❌ Couldn't fetch guild events — the bot is missing **Manage Events** permission."
+                "We couldn't check the server's events. The bot needs the **Manage Events** permission."
             )
             return
 
@@ -1541,7 +1531,7 @@ def setup_admin_commands(bot):
             try:
                 start_dt = datetime.fromisoformat(raw_scheduled_at)
             except ValueError:
-                failed.append(f"{disc_title} (unparseable scheduled_at: {raw_scheduled_at!r})")
+                failed.append(f"{disc_title} (we couldn't read its date)")
                 continue
 
             end_dt = start_dt + timedelta(hours=default_duration)
@@ -1561,7 +1551,7 @@ def setup_admin_commands(bot):
                 )
                 created.append(disc_title)
             except discord.Forbidden:
-                failed.append(f"{disc_title} (the bot is missing **Manage Events** permission)")
+                failed.append(f"{disc_title} (the bot needs the **Manage Events** permission)")
             except discord.HTTPException as e:
                 logger.exception("Discord event creation failed. The discussion has no event. [guild=%s discussion=%s]", guild_id, disc_id)
                 report_error(e, command="discussion_sync", guild_id=guild_id)
@@ -1569,16 +1559,16 @@ def setup_admin_commands(bot):
 
         lines = []
         if created:
-            lines.append(f"✅ Created {len(created)} event(s): {', '.join(f'**{t}**' for t in created)}")
+            lines.append(f"Created {len(created)} event(s): {', '.join(f'**{t}**' for t in created)}")
         if skipped:
-            lines.append(f"⏭️ Already had events: {', '.join(f'**{t}**' for t in skipped)}")
+            lines.append(f"Already had events: {', '.join(f'**{t}**' for t in skipped)}")
         if failed:
-            lines.append(f"⚠️ Failed to create: {', '.join(failed)}")
+            lines.append(f"Failed to create: {', '.join(failed)}")
         if not lines:
-            lines.append("ℹ️ Nothing to sync.")
+            lines.append("Nothing to sync.")
 
         embed = create_embed(
-            title="🔄 Discussion Sync Complete",
+            title="Discussions synced",
             description="\n".join(lines),
             color_key="info"
         )

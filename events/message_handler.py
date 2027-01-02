@@ -43,13 +43,12 @@ def setup_message_handlers(bot):
             logger.warning("No writable channel found. Welcome message not sent. [guild=%s]", guild.id)
             return
         embed = create_embed(
-            title="📚 Hi! I'm Kluvs, your book club keeper!",
+            title="Hi, I'm Kluvs",
             description=(
-                "I help book clubs manage reading sessions, track members, and keep discussions organized.\n\n"
-                "**To get started**, run `/setup` in your book club channel and I'll walk you through everything."
+                "I help book clubs keep track of their books, members and discussions.\n\n"
+                "To get started, use `/setup` in the channel where you want your book club."
             ),
-            color_key="info",
-            footer="Run /setup to register your server and create your first book club."
+            color_key="info"
         )
         await channel.send(embed=embed)
 
@@ -69,9 +68,9 @@ def setup_message_handlers(bot):
         if channel:
             greetings = ["Welcome", "Bienvenido", "Willkommen", "Bienvenue", "Bem-vindo", "Welkom", "Καλως"]
             embed = create_embed(
-                title="👋 New Member!",
-                description=f"{random.choice(greetings)}, {member.mention}!",
+                title="New member",
+                description=f"{random.choice(greetings)}, {member.mention}.",
                 color_key="success",
-                footer="Welcome to the Book Club!"
+                footer="Use /join to join the book club"
             )
             await channel.send(embed=embed)

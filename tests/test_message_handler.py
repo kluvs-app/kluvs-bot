@@ -177,7 +177,7 @@ class TestMessageHandler(unittest.IsolatedAsyncioTestCase):
 
             # Verify the embed has the correct properties
             embed = kwargs['embed']
-            self.assertEqual(embed.title, "👋 New Member!")
+            self.assertEqual(embed.title, "New member")
             self.assertIn("Welcome", embed.description)
             self.assertIn("@NewUser", embed.description)
 

@@ -74,6 +74,8 @@ kluvs-bot/
 
 **API contract:** `api/openapi.json` is a saved copy of the spec in `kluvs-api`. Never edit it by hand. `tests/test_api_contract.py` runs the commands against it, so add new commands to its `CASES`
 
+**Messages:** Short, plain sentences in sentence case. No emoji or exclamation marks. Say what happened, then what to do next, as in `utils/errors.py`
+
 **Embeds:** Use `utils.embeds.create_embed()` with colors from `utils.constants.COLORS`, include user context in messages
 
 **Slash commands:** Use `@bot.tree.command()` decorator, support autocomplete for book search and discussion selection
