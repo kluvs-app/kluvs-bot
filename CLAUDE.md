@@ -14,6 +14,7 @@
 make test          # Run tests
 make coverage      # Coverage report
 make run           # Run bot
+make api-spec      # Update the saved API spec from kluvs-api
 ```
 
 **Environment Variables (for development):**
@@ -70,6 +71,8 @@ kluvs-bot/
 ## Code Patterns
 
 **Error handling:** Custom exceptions from `api.bookclub_api` (APIError, ResourceNotFoundError). Let them reach the global handler, or call `utils.errors.handle_command_error(interaction, error, "delete the club")`: both tell the user what went wrong and log it. Never show an exception's text to users
+
+**API contract:** `api/openapi.json` is a saved copy of the spec in `kluvs-api`. Never edit it by hand. `tests/test_api_contract.py` runs the commands against it, so add new commands to its `CASES`
 
 **Embeds:** Use `utils.embeds.create_embed()` with colors from `utils.constants.COLORS`, include user context in messages
 

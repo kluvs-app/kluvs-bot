@@ -1,4 +1,4 @@
-.PHONY: help install test coverage coverage-html clean
+.PHONY: help install test coverage coverage-html api-spec clean
 
 # Environment variables
 export ENV=dev
@@ -12,6 +12,7 @@ help:
 	@echo "test           : Run tests using venv (Matches VS Code)"
 	@echo "coverage       : Run tests with terminal coverage report"
 	@echo "run            : Run the bot using the virtual environment"
+	@echo "api-spec       : Update the saved API spec from kluvs-api (REF=<sha|branch>, default main)"
 
 $(VENV)/bin/activate: requirements.txt
 	@echo "Creating virtual environment..."
@@ -44,3 +45,6 @@ clean:
 	rm -rf $(VENV)
 	rm -f .coverage coverage.xml
 	rm -rf htmlcov/
+
+api-spec:
+	curl -fsSL https://raw.githubusercontent.com/kluvs-app/kluvs-api/$(or $(REF),main)/openapi.json -o api/openapi.json

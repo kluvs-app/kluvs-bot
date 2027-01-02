@@ -469,7 +469,10 @@ class TestCanManageClubs(unittest.IsolatedAsyncioTestCase):
         self.bot.api.find_club_in_channel.return_value = {
             "id": "club-1",
             "name": "Test Club",
-            "members": [{"discord_id": "111", "role": "member"}],
+            "members": [],
+        }
+        self.bot.api.get_member_by_discord_id.return_value = {
+            "id": 1, "clubs": [{"id": "club-1", "role": "member"}, {"id": "club-2", "role": "owner"}]
         }
         await self.commands["club_create"]["func"](interaction, name="New Club")
         # Check for error in either positional or keyword arguments
@@ -529,7 +532,7 @@ class TestClubCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.api.create_club.return_value = {"success": True}
         await self.commands["club_create"]["func"](interaction, name="Sci-Fi Club")
         call_payload = self.bot.api.create_club.call_args[0][0]
-        self.assertEqual(call_payload["members"], [{"id": 1, "name": "Owner"}])
+        self.assertEqual(call_payload["owner_member_id"], 1)
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
     async def test_club_create_success_existing_member(self):
@@ -539,7 +542,7 @@ class TestClubCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.api.create_club.return_value = {"success": True}
         await self.commands["club_create"]["func"](interaction, name="Sci-Fi Club")
         call_payload = self.bot.api.create_club.call_args[0][0]
-        self.assertEqual(call_payload["members"], [{"id": 99, "name": "Alice"}])
+        self.assertEqual(call_payload["owner_member_id"], 99)
         self.bot.api.create_member.assert_not_called()
 
     async def test_club_create_channel_collision(self):
@@ -1372,7 +1375,9 @@ class TestAdminHelpCommand(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(is_owner=False, user_id="111")
         club = _club_with_admin("111")
         self.bot.api.find_club_in_channel.return_value = club
+        self.bot.api.get_member_by_discord_id.return_value = {"id": 1, "clubs": [{"id": "club-1", "role": "admin"}]}
         await self.commands["admin_help"]["func"](interaction)
+        self.bot.api.get_member_by_discord_id.assert_called_once_with("111")
         interaction.response.send_message.assert_called_once()
         self.assertIn("embed", interaction.response.send_message.call_args.kwargs)
 
