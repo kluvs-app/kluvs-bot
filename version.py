@@ -1,2 +1,2 @@
 # Single source of truth for the bot version (read by setup.py, /version, and the API client).
-__version__ = "1.1.0"
+__version__ = "1.1.1"
