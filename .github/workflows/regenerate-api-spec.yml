@@ -1,0 +1,98 @@
+#
+# Saves kluvs-api's canonical spec to api/openapi.json and opens a PR against develop.
+# The bot has no generated types: the PR's tests (tests/test_api_contract.py) check the
+# bot's requests and replies against the new spec.
+#
+# Triggered by:
+#   - repository_dispatch[api-spec-updated]: sent by kluvs-api's notify-consumers.yml
+#     whenever openapi.json changes on its main branch.
+#   - workflow_dispatch: for manual runs (any kluvs-api ref; defaults to main).
+#
+# GitHub runs both triggers from the default branch, so this file must be on main.
+#
+# The PR is opened with a GitHub App installation token (kluvs-spec-bot), not GITHUB_TOKEN,
+# so run-tests.yml runs on it with no "Approve and run" step.
+#
+# chore/regenerate-api-spec is a force-push target for this workflow. Never commit manual
+# work there; stack a fix PR on it instead (--base chore/regenerate-api-spec).
+#
+# Secrets required (org or repo secrets for the kluvs-spec-bot GitHub App, which needs
+# Contents read/write and Pull requests read/write, installed on kluvs-bot):
+#   SPEC_BOT_CLIENT_ID: the App's client ID
+#   SPEC_BOT_PRIVATE_KEY: the App's private key
+#
+
+name: Regenerate API Spec
+
+on:
+  repository_dispatch:
+    types: [api-spec-updated]
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "kluvs-api ref to fetch openapi.json from (commit SHA or branch, e.g. main)"
+        required: false
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  regenerate:
+    name: Update api/openapi.json
+    runs-on: ubuntu-latest
+
+    steps:
+      # repository_dispatch runs from the default branch; pin to develop, which the PR targets.
+      - name: Checkout kluvs-bot
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+
+      # kluvs-api is public, so the default token can read it.
+      - name: Resolve kluvs-api commit
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.event.client_payload.source_sha || inputs.source_ref || 'main' }}
+        run: |
+          SHA=$(gh api "repos/kluvs-app/kluvs-api/commits/${REF}" --jq .sha)
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "short=${SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch openapi.json from kluvs-api
+        env:
+          SHA: ${{ steps.source.outputs.sha }}
+        run: make api-spec REF="${SHA}"
+
+      - name: Mint kluvs-bot PR token
+        id: pr-token
+        # actions/create-github-app-token v3.5.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          client-id: ${{ secrets.SPEC_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.SPEC_BOT_PRIVATE_KEY }}
+          owner: kluvs-app
+          repositories: kluvs-bot
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open PR
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          token: ${{ steps.pr-token.outputs.token }}
+          base: develop
+          branch: chore/regenerate-api-spec
+          delete-branch: true
+          commit-message: "chore(api): update spec from kluvs-api@${{ steps.source.outputs.short }}"
+          title: "chore(api): update spec from kluvs-api@${{ steps.source.outputs.short }}"
+          body: |
+            Saves the spec from [`kluvs-api@${{ steps.source.outputs.short }}`](https://github.com/kluvs-app/kluvs-api/commit/${{ steps.source.outputs.sha }}) to `api/openapi.json`.
+
+            CI runs the tests on this PR, including the contract tests against the new spec. A failure there means the bot no longer matches the spec.
+
+            Need code changes? Stack a PR on this branch (`--base chore/regenerate-api-spec`); never commit to it directly.
+
+            Opened automatically by `regenerate-api-spec.yml`.
+          add-paths: api/openapi.json
