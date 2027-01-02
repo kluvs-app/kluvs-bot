@@ -8,7 +8,7 @@ import asyncio
 
 # Add parent directory to path to import the BookClubAPI class
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from api.bookclub_api import BookClubAPI, ResourceNotFoundError, ValidationError, AuthenticationError, APIError
+from api.bookclub_api import BookClubAPI, ResourceNotFoundError, ServiceUnavailableError, ValidationError, AuthenticationError, APIError
 from version import __version__
 
 class TestBookClubAPI(unittest.TestCase):
@@ -713,6 +713,17 @@ class TestBookClubAPI(unittest.TestCase):
         # Verify the error message contains helpful information
         self.assertIn("Connection error", str(context.exception))
         self.assertIn("server is running", str(context.exception))
+
+    @patch('requests.get')
+    def test_service_unavailable(self, mock_get):
+        """Test temporary outages are told apart from other API errors."""
+        for status_code in (502, 503, 504):
+            with self.subTest(status_code=status_code):
+                mock_response = Mock(status_code=status_code, text="name resolution failed")
+                mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(response=mock_response)
+                mock_get.return_value = mock_response
+                with self.assertRaises(ServiceUnavailableError):
+                    self.api.get_club("club-1", self.test_guild_id)
 
     @patch('requests.get')
     def test_general_api_error(self, mock_get):

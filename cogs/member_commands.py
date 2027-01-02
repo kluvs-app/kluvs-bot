@@ -1,11 +1,14 @@
 """
 Member-related commands (join, leave)
 """
+import logging
+
 import discord
 from discord import app_commands
 
 from utils.embeds import create_embed
-from api.bookclub_api import ResourceNotFoundError, ValidationError
+
+logger = logging.getLogger("book_club_bot")
 
 def setup_member_commands(bot):
     """
@@ -39,7 +42,6 @@ def setup_member_commands(bot):
             await interaction.followup.send(
                 f"❌ No book club found in this channel. Please ask an admin to link a club here."
             )
-            print(f"[ERROR] No club found in channel {channel_id} for guild {guild_id}")
             return
 
         club_id = club_data['id']
@@ -51,7 +53,6 @@ def setup_member_commands(bot):
             await interaction.followup.send(
                 f"ℹ️ You're already a member of **{club_name}**!"
             )
-            print(f"[INFO] User {discord_id} already a member of club {club_id}")
             return
 
         # Create or update the member
@@ -79,7 +80,7 @@ def setup_member_commands(bot):
             footer="Happy reading! 📖"
         )
         await interaction.followup.send(embed=embed)
-        print(f"[SUCCESS] User {discord_id} joined club {club_id} ({club_name})")
+        logger.info("Member joined. [user=%s club=%s]", discord_id, club_id)
 
     @bot.tree.command(name="leave", description="Leave the book club in this channel")
     @app_commands.guild_only()
@@ -105,7 +106,6 @@ def setup_member_commands(bot):
             await interaction.followup.send(
                 f"❌ No book club found in this channel. Please ask an admin to link a club here."
             )
-            print(f"[ERROR] No club found in channel {channel_id} for guild {guild_id}")
             return
 
         club_id = club_data['id']
@@ -118,7 +118,6 @@ def setup_member_commands(bot):
             await interaction.followup.send(
                 f"ℹ️ You're not a member of **{club_name}**."
             )
-            print(f"[INFO] User {discord_id} is not a member")
             return
 
         # Check if the user is in this club
@@ -127,7 +126,6 @@ def setup_member_commands(bot):
             await interaction.followup.send(
                 f"ℹ️ You're not a member of **{club_name}**."
             )
-            print(f"[INFO] User {discord_id} is not a member of club {club_id}")
             return
 
         # Remove the user from the club
@@ -148,4 +146,4 @@ def setup_member_commands(bot):
             footer="We hope to see you again! 📖"
         )
         await interaction.followup.send(embed=embed)
-        print(f"[SUCCESS] User {discord_id} left club {club_id} ({club_name})")
+        logger.info("Member left. [user=%s club=%s]", discord_id, club_id)

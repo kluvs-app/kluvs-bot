@@ -25,6 +25,7 @@ DEV_SUPABASE_URL=http://localhost:54321
 DEV_SUPABASE_KEY=your_supabase_anon_key
 KEY_OPEN_AI=your_openai_api_key
 GOOGLE_BOOKS_API_KEY=your_google_books_api_key
+SENTRY_DSN=your_sentry_dsn  # Optional: errors are only reported when set
 ```
 
 **Environment Variables (for production):**
@@ -34,6 +35,7 @@ SUPABASE_URL=your_supabase_url
 SUPABASE_KEY=your_supabase_anon_key
 KEY_OPEN_AI=your_openai_api_key
 GOOGLE_BOOKS_API_KEY=your_google_books_api_key
+SENTRY_DSN=your_sentry_dsn  # Optional: errors are only reported when set
 ```
 
 ## Architecture
@@ -67,7 +69,7 @@ kluvs-bot/
 
 ## Code Patterns
 
-**Error handling:** Custom exceptions from `api.bookclub_api` (APIError, ResourceNotFoundError), user-friendly messages from `utils.constants`
+**Error handling:** Custom exceptions from `api.bookclub_api` (APIError, ResourceNotFoundError). Let them reach the global handler, or call `utils.errors.handle_command_error(interaction, error, "delete the club")`: both tell the user what went wrong and log it. Never show an exception's text to users
 
 **Embeds:** Use `utils.embeds.create_embed()` with colors from `utils.constants.COLORS`, include user context in messages
 
@@ -75,7 +77,9 @@ kluvs-bot/
 
 **Async:** All commands/interactions are async; use `AsyncMock` in tests for async methods
 
-**Logging:** Daily rotating logs in `logs/bot.log` with context (guild_id, user_id, member_id)
+**Logging:** `logging.getLogger("book_club_bot")`, never `print`. Daily rotating logs in `logs/bot.log` with context (guild_id, user_id, member_id). Never log message text, names, or API responses
+
+**Sentry:** `utils.monitoring.report_error(error, **tags)` for unexpected errors that are caught outside `handle_command_error`
 
 ## Testing
 
