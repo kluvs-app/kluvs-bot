@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch, MagicMock, AsyncMock
 
 from cogs.session_commands import setup_session_commands
-from api.bookclub_api import ResourceNotFoundError
+from api.bookclub_api import NoClubInChannelError, ResourceNotFoundError
 from utils.datetime_helpers import to_discord_timestamp
 
 
@@ -70,6 +70,7 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         setup_session_commands(self.bot)
 
         # Verify commands were registered
+        self.assertIn('club', self.commands)
         self.assertIn('book', self.commands)
         self.assertIn('due_date', self.commands)
         self.assertIn('session', self.commands)
@@ -247,6 +248,66 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         self.assertIn(to_discord_timestamp("2025-04-15T18:00:00+00:00"), embed.fields[0].value)
         self.assertIn(to_discord_timestamp("2025-04-20T18:00:00+00:00"), embed.fields[1].value)
 
+    async def _run_club(self):
+        interaction = AsyncMock()
+        interaction.guild_id = 123456
+        interaction.channel_id = 789012
+        await self.commands['club']['func'](interaction)
+        embed = interaction.followup.send.call_args.kwargs["embed"]
+        return embed.title, {field.name: field.value for field in embed.fields}
+
+    async def test_club_command(self):
+        """The club command shows the session, next meetup and membership"""
+        club = self.bot.api.find_club_in_channel.return_value
+        club['founded_date'] = '2024-03-14'
+        club['members'] = [
+            {'name': 'Sam', 'role': 'admin'},
+            {'name': 'Ana', 'role': 'owner'},
+            {'name': 'Lee', 'role': 'member'},
+        ]
+        club['past_sessions'] = [{'id': 'old-1'}, {'id': 'old-2'}]
+        discussions = club['active_session']['discussions']
+        discussions[0]['scheduled_at'] = '2000-01-01T18:00:00+00:00'
+        discussions[1]['scheduled_at'] = '2999-01-01T18:00:00+00:00'
+
+        title, fields = await self._run_club()
+
+        self.assertEqual(title, 'Test Book Club')
+        self.assertEqual(list(fields), [
+            'Reading now', 'Due', 'Next meetup', 'Run by', 'Members', 'Books read', 'Founded'
+        ])
+        self.assertEqual(fields['Reading now'], 'Test Book Title, by Test Author')
+        self.assertEqual(fields['Due'], '2025-05-01')
+        self.assertEqual(
+            fields['Next meetup'],
+            f"Second Discussion, {to_discord_timestamp('2999-01-01T18:00:00+00:00')}, Room 202"
+        )
+        self.assertEqual(fields['Run by'], 'Ana (owner), Sam')
+        self.assertEqual(fields['Members'], '3')
+        self.assertEqual(fields['Books read'], '2')
+        self.assertEqual(fields['Founded'], '2024')
+
+    async def test_club_command_no_session(self):
+        """A club with no active session is still shown"""
+        self.bot.api.find_club_in_channel.return_value = {
+            'id': 'club-1', 'name': 'Test Book Club', 'founded_date': None,
+            'active_session': None, 'members': [], 'past_sessions': []
+        }
+
+        _, fields = await self._run_club()
+
+        self.assertEqual(fields, {
+            'Reading now': 'Nothing right now', 'Next meetup': 'None scheduled',
+            'Members': '0', 'Books read': '0'
+        })
+
+    async def test_club_command_no_club(self):
+        """A channel without a club raises the error the bot explains to the user"""
+        self.bot.api.find_club_in_channel.return_value = None
+
+        with self.assertRaises(NoClubInChannelError):
+            await self._run_club()
+
     async def test_discussions_command_no_discussions(self):
         """Test the discussions command when no discussions exist"""
         # Mock API to return session without discussions
@@ -324,6 +385,17 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands['session']['func'](interaction)
         fields = interaction.followup.send.call_args.kwargs["embed"].fields
         self.assertEqual([f.value for f in fields if f.name == "Due date"], ["Not set"])
+
+    async def test_discussions_command_null_location(self):
+        """A discussion without a location shows TBD"""
+        session = self.bot.api.find_club_in_channel.return_value['active_session']
+        session['discussions'][0]['location'] = None
+        interaction = AsyncMock()
+
+        await self.commands['discussions']['func'](interaction)
+
+        embed = interaction.followup.send.call_args.kwargs["embed"]
+        self.assertIn("**Location**: TBD", embed.fields[0].value)
 
 
 if __name__ == '__main__':

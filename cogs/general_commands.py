@@ -155,7 +155,8 @@ def setup_general_commands(bot):
 
         embed.add_field(
             name="Reading",
-            value="• `/session` - Show all session details\n"
+            value="• `/club` - Show the book club at a glance\n"
+                  "• `/session` - Show all session details\n"
                   "• `/book` - Show current book details\n"
                   "• `/due_date` - Show the session's due date\n"
                   "• `/discussions` - Show the session's discussion details",
