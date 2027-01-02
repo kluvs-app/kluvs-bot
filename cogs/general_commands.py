@@ -181,7 +181,7 @@ def setup_general_commands(bot):
             color_key="info"
         )
         view = discord.ui.View()
-        community_url = "https://discord.com/oauth2/authorize?client_id=1327910712454152275"
+        community_url = "https://discord.gg/rCvpNB5pft"
         view.add_item(discord.ui.Button(label="Join the community", url=community_url))
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
