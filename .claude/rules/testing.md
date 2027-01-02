@@ -17,6 +17,7 @@ paths:
 ## Writing tests
 - **Every command needs an entry in `CASES` in `test_api_contract.py`**, or in `SKIPPED` if there's nothing of its own to check. This test catches requests the API would reject, calls that freeze the bot, and missing timeouts. Tests with a mocked API can't.
 - In `test_admin_commands.py`, start from `_make_bot`, `_make_interaction`, `_club_with_admin`, `_make_event` and `_auto_confirm`.
+- `tests/integration/` runs whole flows against a local backend. Add to it when a command depends on how the API really behaves, such as its error text. Tests there make their own data, never use the seed's clubs or members, and only ever run against a local URL.
 - Check what the user reads, not only that something was sent.
 - Cover the failures too: no club in the channel, no active session, not an admin, and the API failing.
 

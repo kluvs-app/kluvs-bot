@@ -107,8 +107,9 @@ make run
 
 **Tests:**
 ```bash
-make test          # Run all tests
-make coverage      # Run with coverage report
+make test              # Run all tests
+make test-integration  # Run the commands against a local Supabase (see docs/TESTING.md)
+make coverage          # Run with coverage report
 ```
 
 ## Architecture

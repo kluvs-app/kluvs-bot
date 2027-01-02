@@ -7,7 +7,7 @@ import json
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import discord
 import requests
@@ -17,6 +17,7 @@ from api.bookclub_api import BookClubAPI
 from cogs.admin_commands import book_autocomplete, setup_admin_commands
 from cogs.member_commands import setup_member_commands
 from cogs.session_commands import setup_session_commands
+from tests.discord_fakes import confirm, make_interaction, make_user
 
 SPEC = json.loads((Path(__file__).parent.parent / "api" / "openapi.json").read_text(encoding="utf-8"))
 TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "array": list, "object": dict}
@@ -180,26 +181,6 @@ class FakeAPI:
         return response
 
 
-def _make_user(user_id=111):
-    user = MagicMock(id=user_id, display_name="Reader")
-    user.name = "reader"
-    user.guild_permissions.administrator = user.guild_permissions.manage_guild = False
-    return user
-
-
-def _make_interaction(is_server_owner=True):
-    interaction = MagicMock(guild_id=888, channel_id=999, user=_make_user())
-    interaction.channel.id = 999
-    interaction.guild.id = 888
-    interaction.guild.name = "Test Server"
-    interaction.guild.owner = interaction.user if is_server_owner else _make_user(222)
-    interaction.guild.create_scheduled_event = AsyncMock()
-    interaction.guild.fetch_scheduled_events = AsyncMock(return_value=[])
-    interaction.response = AsyncMock()
-    interaction.followup = AsyncMock()
-    return interaction
-
-
 NO_CLUB = {"GET /club": None}
 NO_MEMBER = {"GET /member": None}
 NO_SESSION = {"GET /club": {**CLUB, "active_session": None}}
@@ -216,10 +197,10 @@ CASES = [
     ("club_update", {"name": "New"}, {}, "PUT /club"),
     ("club_delete", {}, {}, "DELETE /club"),
     ("link_club", {"club_id": "club-1"}, {"GET /club": {**CLUB, "discord_channel": None}}, "PUT /club"),
-    ("member_add", {"member": _make_user(333)}, NO_MEMBER, "POST /member"),
-    ("member_add", {"member": _make_user(333)}, {"GET /member": _member("club-2"), **ADDED_TO_CLUB}, "PUT /member"),
-    ("member_remove", {"member": _make_user(333)}, {"GET /member": _member("club-1", role="member")}, "PUT /member"),
-    ("member_role", {"member": _make_user(333), "role": "admin"}, {}, "PUT /member"),
+    ("member_add", {"member": make_user(333)}, NO_MEMBER, "POST /member"),
+    ("member_add", {"member": make_user(333)}, {"GET /member": _member("club-2"), **ADDED_TO_CLUB}, "PUT /member"),
+    ("member_remove", {"member": make_user(333)}, {"GET /member": _member("club-1", role="member")}, "PUT /member"),
+    ("member_role", {"member": make_user(333), "role": "admin"}, {}, "PUT /member"),
     ("session_create", {"book": "kluvs:42", "due_date": "2026-06-30"}, NO_SESSION, "POST /session"),
     ("session_create", {"book": "kluvs:42"}, NO_SESSION, "POST /session"),
     ("session_create", {"book": "hardcover:7", "due_date": "2026-06-30"}, NO_SESSION, "POST /session"),
@@ -244,11 +225,7 @@ CASES = [
 SKIPPED = {"version", "admin_help"}
 
 
-async def _confirm(view):
-    view.confirmed = True
-
-
-@patch.object(discord.ui.View, "wait", _confirm)
+@patch.object(discord.ui.View, "wait", confirm)
 class TestAPIContract(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.bot = commands.Bot(command_prefix="!", intents=discord.Intents.none())
@@ -260,7 +237,7 @@ class TestAPIContract(unittest.IsolatedAsyncioTestCase):
     async def _run(self, name, arguments, replies, interaction=None):
         api = FakeAPI(replies)
         with patch("requests.api.request", api.request):
-            await self.bot.tree.get_command(name).callback(interaction or _make_interaction(), **arguments)
+            await self.bot.tree.get_command(name).callback(interaction or make_interaction(), **arguments)
         return api
 
     async def test_commands_follow_the_spec(self):
@@ -272,7 +249,7 @@ class TestAPIContract(unittest.IsolatedAsyncioTestCase):
 
     async def test_book_search_follows_the_spec(self):
         api = FakeAPI({})
-        interaction = _make_interaction()
+        interaction = make_interaction()
         interaction.client = self.bot
         with patch("requests.api.request", api.request):
             choices = await book_autocomplete(interaction, "dune")
@@ -281,7 +258,7 @@ class TestAPIContract(unittest.IsolatedAsyncioTestCase):
 
     async def test_club_admin_without_server_permissions(self):
         """A club admin is recognized from what the API returns"""
-        api = await self._run("club_update", {"name": "New"}, {}, _make_interaction(is_server_owner=False))
+        api = await self._run("club_update", {"name": "New"}, {}, make_interaction(is_server_owner=False))
         self.assertEqual(api.calls[-1], "PUT /club")
 
     def test_every_command_is_covered(self):

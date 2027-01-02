@@ -8,7 +8,7 @@ The bot uses a small part of that API, on purpose. Discuss it before using new e
 
 ## Absolute rules
 
-- **Never run the bot or the tests.** The user runs `make run` and `make test`. CI runs the tests on every PR to `develop` or `main`.
+- **Never run the bot or the tests.** The user runs `make run`, `make test` and `make test-integration`. CI runs the tests on every PR to `develop` or `main`.
 - **Never read `.env` files or print secret values.** Refer to settings by name only.
 - **Never bump `version.py`.** The release script does it.
 - **Never edit `api/openapi.json` by hand.** See `.claude/rules/api-client.md`.
@@ -19,6 +19,7 @@ The bot uses a small part of that API, on purpose. Discuss it before using new e
 ```bash
 make install     # create .venv and install dependencies
 make test        # user-run: all tests
+make test-integration  # user-run: commands against a local Supabase from kluvs-backend
 make coverage    # user-run: tests with a coverage report
 make run         # user-run: starts the bot with ENV=dev
 make api-spec    # update the saved API spec from kluvs-api (REF=<sha|branch>, default main)
@@ -34,7 +35,7 @@ make api-spec    # update the saved API spec from kluvs-api (REF=<sha|branch>, d
 | `api/openapi.json` | Saved copy of the `kluvs-api` spec |
 | `events/message_handler.py` | Mentions, and welcome messages for new servers and members |
 | `utils/` | `errors.py` (what users see when something fails), `monitoring.py` (Sentry), `constants.py` (shared messages, FAQ links, colors), `datetime_helpers.py`, `embeds.py`, `schedulers.py` |
-| `tests/` | `unittest` tests, including `test_api_contract.py` |
+| `tests/` | `unittest` tests, including `test_api_contract.py`. `integration/` runs the commands against a local backend |
 | `tools/` | Release script and changelog |
 | `docs/` | `ADMIN_COMMANDS.md`, `TESTING.md`, `RELEASE_PROCESS.md` |
 
