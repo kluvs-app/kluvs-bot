@@ -7,6 +7,7 @@ import logging
 import discord
 from discord import app_commands
 
+from utils.constants import NO_CLUB_HERE, NO_CLUB_HERE_NEXT_STEP
 from utils.embeds import create_embed
 
 logger = logging.getLogger("book_club_bot")
@@ -41,7 +42,7 @@ def setup_member_commands(bot):
 
         if not club_data:
             await interaction.followup.send(
-                "There's no book club in this channel yet. An admin can create one with `/setup`."
+                f"{NO_CLUB_HERE} {NO_CLUB_HERE_NEXT_STEP}"
             )
             return
 
@@ -97,7 +98,7 @@ def setup_member_commands(bot):
 
         if not club_data:
             await interaction.followup.send(
-                "There's no book club in this channel yet. An admin can create one with `/setup`."
+                f"{NO_CLUB_HERE} {NO_CLUB_HERE_NEXT_STEP}"
             )
             return
 

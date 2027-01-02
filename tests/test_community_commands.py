@@ -44,6 +44,8 @@ class TestCommunityCommands(unittest.IsolatedAsyncioTestCase):
 
         embed = interaction.response.send_message.call_args.kwargs['embed']
         self.assertIn("support", embed.title)
+        button = interaction.response.send_message.call_args.kwargs['view'].children[0]
+        self.assertEqual(button.url, "https://discord.gg/rCvpNB5pft")
 
     # --- /donate ---
 

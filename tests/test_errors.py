@@ -65,7 +65,8 @@ class TestHandleCommandError(unittest.IsolatedAsyncioTestCase):
             await handle_command_error(interaction, error)
 
         interaction.followup.send.assert_awaited_once_with(
-            "There's no book club in this channel yet. An admin can create one with `/setup`.",
+            "There's no book club in this channel yet. An admin can create one with `/setup`. "
+            "[Learn more](<https://kluvs.com/faq#bot-no-club-in-channel>)",
             ephemeral=True
         )
         self.assertEqual(logs.records[0].levelname, "INFO")

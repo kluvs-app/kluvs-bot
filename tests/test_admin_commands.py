@@ -506,6 +506,7 @@ class TestCanManageClubs(unittest.IsolatedAsyncioTestCase):
         }
         await self.commands["club_create"]["func"](interaction, name="New Club")
         self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
+        self.assertIn("kluvs.com/faq#cant-use-admin-commands", interaction.followup.send.call_args.args[0])
 
     async def test_club_create_denied_when_no_club(self):
         interaction = _make_interaction(user_id="111", is_owner=False)
@@ -1055,6 +1056,13 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
                     "due_date": "2026-06-15",
                 })
 
+    async def test_session_create_without_due_date(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club_without_session
+        await self.commands["session_create"]["func"](interaction, book="kluvs:42")
+        self.bot.api.create_session.assert_called_once_with({"club_id": "club-1", "book_id": 42})
+        self.assertIn("no due date", interaction.followup.send.call_args.kwargs["embed"].description)
+
     async def test_session_create_import_fails(self):
         cases = [
             (ResourceNotFoundError("not found"), "couldn't find that book"),
@@ -1290,7 +1298,9 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         with patch.object(discord.ui.View, "wait", _auto_confirm()):
             await self.commands["session_delete"]["func"](interaction)
         self.bot.api.delete_session.assert_called_once_with("sess-1")
-        self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        prompt, reply = interaction.followup.send.call_args_list
+        self.assertIn("**Dune**", str(prompt))
+        self.assertIn("**Dune**", reply.kwargs["embed"].description)
 
     # ── session_finish tests ──────────────────────────────────────────────────
 
@@ -1482,7 +1492,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         }
         interaction.guild.create_scheduled_event = AsyncMock()
         await self.commands["discussion_add"]["func"](
-            interaction, title="Chapters 1-5", date="2026-06-01", time="18:00"
+            interaction, title="Chapters 1-5", date="2026-06-01", time="18:00", timezone="UTC"
         )
         self.bot.api.create_discussion.assert_called_once_with(
             {"session_id": "sess-1", "title": "Chapters 1-5", "scheduled_at": "2026-06-01T18:00:00+00:00", "location": "Discord"}
@@ -1533,7 +1543,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.api.create_discussion.return_value = {"id": "disc-abc", "title": "Intro", "scheduled_at": "2026-06-01T18:00:00+00:00"}
         interaction.guild.create_scheduled_event = AsyncMock()
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
         desc = interaction.guild.create_scheduled_event.call_args.kwargs["description"]
         self.assertIn("discussion_id:disc-abc", desc)
@@ -1544,7 +1554,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.api.create_discussion.return_value = {"title": "Intro", "scheduled_at": "2026-06-01T18:00:00+00:00"}
         interaction.guild.create_scheduled_event = AsyncMock()
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
         # Event should still be created, just without an embedded ID
         interaction.guild.create_scheduled_event.assert_called_once()
@@ -1557,7 +1567,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.api.create_discussion.return_value = {"id": "disc-new"}
         interaction.guild.create_scheduled_event = AsyncMock()
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="19:00", location="Library"
+            interaction, title="Intro", date="2026-06-01", time="19:00", timezone="UTC", location="Library"
         )
         self.bot.api.create_discussion.assert_called_once_with(
             {"session_id": "sess-1", "title": "Intro", "scheduled_at": "2026-06-01T19:00:00+00:00", "location": "Library"}
@@ -1571,7 +1581,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.api.create_discussion.return_value = {"id": "disc-new"}
         interaction.guild.create_scheduled_event = AsyncMock()
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
         saved = self.bot.api.create_discussion.call_args.args[0]
         self.assertEqual(saved["location"], "Discord")
@@ -1582,7 +1592,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="06/01/2026", time="18:00"
+            interaction, title="Intro", date="06/01/2026", time="18:00", timezone="UTC"
         )
         self.assertIn("Enter the date", interaction.followup.send.call_args.args[0])
         self.bot.api.create_discussion.assert_not_called()
@@ -1591,7 +1601,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="6pm"
+            interaction, title="Intro", date="2026-06-01", time="6pm", timezone="UTC"
         )
         self.assertIn("Enter the time", interaction.followup.send.call_args.args[0])
         self.bot.api.create_discussion.assert_not_called()
@@ -1600,7 +1610,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00", duration=0
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC", duration=0
         )
         self.assertIn("more than 0 hours", interaction.followup.send.call_args.args[0])
         self.bot.api.create_discussion.assert_not_called()
@@ -1609,7 +1619,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="999", is_owner=False)
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
         self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
         self.bot.api.create_discussion.assert_not_called()
@@ -1620,7 +1630,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         club_no_session["active_session"] = None
         self.bot.api.find_club_in_channel.return_value = club_no_session
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
         self.assertIn("no active session", interaction.followup.send.call_args.args[0])
         self.bot.api.create_discussion.assert_not_called()
@@ -1630,7 +1640,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.api.find_club_in_channel.return_value = self.club
         self.bot.api.create_discussion.side_effect = APIError("failed")
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
@@ -1646,7 +1656,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
             side_effect=discord.Forbidden(MagicMock(), "Missing Permissions")
         )
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
         self.bot.api.create_discussion.assert_called_once()
         embed = interaction.followup.send.call_args.kwargs["embed"]
@@ -1660,7 +1670,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
             side_effect=discord.HTTPException(MagicMock(), "Bad Request")
         )
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
         self.bot.api.create_discussion.assert_called_once()
         embed = interaction.followup.send.call_args.kwargs["embed"]
@@ -1689,7 +1699,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.api.get_session.return_value = self.session_with_discussions
         self.bot.api.update_discussion.return_value = {"success": True}
         await self.commands["discussion_update"]["func"](
-            interaction, discussion_id="disc-1", date="2026-07-04", time="20:30"
+            interaction, discussion_id="disc-1", date="2026-07-04", time="20:30", timezone="UTC"
         )
         self.bot.api.update_discussion.assert_called_once_with(
             "disc-1",
@@ -1709,6 +1719,15 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
             self.bot.api.update_discussion.call_args.args[1]["scheduled_at"], "2026-06-02T10:00:00+00:00"
         )
 
+    async def test_discussion_update_needs_a_timezone(self):
+        self.bot.api.find_club_in_channel.return_value = self.club
+        for change in ({"date": "2026-07-04"}, {"time": "19:00"}):
+            with self.subTest(change=change):
+                interaction = _make_interaction(user_id="111")
+                await self.commands["discussion_update"]["func"](interaction, discussion_id="disc-1", **change)
+                self.assertIn("Pick your `timezone`", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_discussion.assert_not_called()
+
     async def test_discussion_update_moves_event(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
@@ -1716,7 +1735,7 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         event, other_event = _make_event("disc-1"), _make_event("disc-2")
         interaction.guild.fetch_scheduled_events.return_value = [event, other_event]
         await self.commands["discussion_update"]["func"](
-            interaction, discussion_id="disc-1", time="20:00", location="Library"
+            interaction, discussion_id="disc-1", time="20:00", timezone="UTC", location="Library"
         )
         start = datetime(2026, 6, 1, 20, tzinfo=timezone.utc)
         event.edit.assert_awaited_once_with(

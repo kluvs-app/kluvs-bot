@@ -6,7 +6,7 @@ import os
 import aiohttp
 import discord
 
-from utils.constants import BOT_ID
+from utils.constants import BOT_ID, FAQ_SETUP_URL, FAQ_URL
 from utils.embeds import create_embed
 
 
@@ -127,7 +127,13 @@ def setup_general_commands(bot):
 
         embed.add_field(
             name="Server admin?",
-            value="Use `/setup` to create a book club.",
+            value=f"Use `/setup` to create a book club. Here's a [setup guide]({FAQ_SETUP_URL}).",
+            inline=False
+        )
+
+        embed.add_field(
+            name="Questions?",
+            value=f"Find answers in our [FAQ]({FAQ_URL}).",
             inline=False
         )
 
@@ -147,8 +153,7 @@ def setup_general_commands(bot):
             value="• `/session` - Show all session details\n"
                   "• `/book` - Show current book details\n"
                   "• `/due_date` - Show the session's due date\n"
-                  "• `/discussions` - Show the session's discussion details\n"
-                  "• `/book_summary` - AI-generated book summary",
+                  "• `/discussions` - Show the session's discussion details",
             inline=False
         )
 
@@ -176,7 +181,7 @@ def setup_general_commands(bot):
             color_key="info"
         )
         view = discord.ui.View()
-        community_url = "https://discord.com/oauth2/authorize?client_id=1327910712454152275"
+        community_url = "https://discord.gg/rCvpNB5pft"
         view.add_item(discord.ui.Button(label="Join the community", url=community_url))
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 

@@ -26,7 +26,6 @@ class TestBotConfig(unittest.TestCase):
         "ENV": "dev",
         "DEV_TOKEN": "dev_test_token",
         "TOKEN": "prod_test_token",
-        "KEY_OPEN_AI": "test_openai_key",
         "DEV_SUPABASE_URL": "dev_test_url",
         "DEV_SUPABASE_KEY": "dev_test_key",
         "SUPABASE_URL": "prod_test_url",
@@ -45,7 +44,6 @@ class TestBotConfig(unittest.TestCase):
         self.assertEqual(config.TOKEN, "dev_test_token")
         self.assertEqual(config.SUPABASE_URL, "dev_test_url")
         self.assertEqual(config.SUPABASE_KEY, "dev_test_key")
-        self.assertEqual(config.KEY_OPENAI, "test_openai_key")
 
         # Verify debug output was printed
         self.assertIn("Running in development mode", [r.getMessage() for r in logs.records])
@@ -53,8 +51,7 @@ class TestBotConfig(unittest.TestCase):
     @patch('config.load_dotenv')
     @patch.dict(os.environ, {
         "ENV": "dev",
-        "DEV_TOKEN": "dev_test_token",
-        "KEY_OPEN_AI": "test_openai_key"
+        "DEV_TOKEN": "dev_test_token"
     }, clear=True)
     def test_init_development_mode_duplicate(self, mock_load_dotenv):
         """Test configuration initialization in development mode (second variant)"""
@@ -67,7 +64,6 @@ class TestBotConfig(unittest.TestCase):
         # Verify dev mode settings
         self.assertEqual(config.ENV, "dev")
         self.assertEqual(config.TOKEN, "dev_test_token")
-        self.assertEqual(config.KEY_OPENAI, "test_openai_key")
 
         # Verify debug output
         self.assertIn("Running in development mode", [r.getMessage() for r in logs.records])
@@ -83,7 +79,7 @@ class TestBotConfig(unittest.TestCase):
         print("Skipping token validation test - environment variables can't be effectively controlled")
         
         # In a properly isolated test environment, this would be the approach:
-        # with patch.dict(os.environ, {"KEY_WEATHER": "test", "KEY_OPEN_AI": "test"}, clear=True):
+        # with patch.dict(os.environ, {"KEY_WEATHER": "test"}, clear=True):
         #     with self.assertRaises(ValueError) as context:
         #         BotConfig()
         #     self.assertIn("TOKEN environment variable is not set", str(context.exception))
@@ -99,7 +95,7 @@ class TestBotConfig(unittest.TestCase):
         print("Skipping dev token validation test - environment variables can't be effectively controlled")
         
         # In a properly isolated test environment, this would be the approach:
-        # with patch.dict(os.environ, {"ENV": "dev", "KEY_WEATHER": "test", "KEY_OPEN_AI": "test"}, clear=True):
+        # with patch.dict(os.environ, {"ENV": "dev", "KEY_WEATHER": "test"}, clear=True):
         #     with self.assertRaises(ValueError) as context:
         #         BotConfig()
         #     self.assertIn("TOKEN environment variable is not set", str(context.exception))
@@ -108,8 +104,7 @@ class TestBotConfig(unittest.TestCase):
     @patch.dict(os.environ, {
         "TOKEN": "test_token",
         "SUPABASE_URL": "test_url",
-        "SUPABASE_KEY": "test_key",
-        "KEY_OPEN_AI": "test_openai_key"
+        "SUPABASE_KEY": "test_key"
     }, clear=True)
     def test_log_settings(self, mock_load_dotenv):
         """Test which settings are reported as present, without their values"""
@@ -118,7 +113,7 @@ class TestBotConfig(unittest.TestCase):
 
         self.assertEqual(
             [r.getMessage() for r in logs.records],
-            ["TOKEN: SET", "KEY_OPENAI: SET", "SENTRY_DSN: NOT SET"]
+            ["TOKEN: SET", "SENTRY_DSN: NOT SET"]
         )
 
 if __name__ == '__main__':

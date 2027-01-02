@@ -150,7 +150,7 @@ Updates a member's role in the club.
 Creates a new reading session for the club in the current channel. The club can't already have an active session.
 
 **Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/session_create book: <book, selected from autocomplete> due_date: <YYYY-MM-DD>`
+**Usage**: `/session_create book: <book, selected from autocomplete> [due_date: <YYYY-MM-DD>]`
 
 **Examples**:
 ```
@@ -198,14 +198,14 @@ Discussion commands manage discussion topics for reading sessions. Discussions c
 Adds a discussion to the active session and creates a Discord event for it.
 
 **Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/discussion_add title: <title> date: <YYYY-MM-DD> time: <HH:MM> [timezone: <time zone>] [duration: <hours>] [location: <location>] [channel: <channel_id>]`
+**Usage**: `/discussion_add title: <title> date: <YYYY-MM-DD> time: <HH:MM> timezone: <time zone> [duration: <hours>] [location: <location>] [channel: <channel_id>]`
 
-**Note**: `timezone` is UTC unless you pick one. Search for a city, such as New York
+**Note**: `timezone` is your own time zone. Search for a city, such as New York
 
 **Examples**:
 ```
 /discussion_add title: "Character Analysis" date: 2026-05-15 time: 18:00 timezone: America/New_York
-/discussion_add title: "Plot Summary" date: 2026-05-20 time: 18:00 channel: 123456789
+/discussion_add title: "Plot Summary" date: 2026-05-20 time: 18:00 timezone: America/New_York channel: 123456789
 ```
 
 ### `/discussion_update`
@@ -215,11 +215,11 @@ Updates an existing discussion in the active session, and its Discord event.
 **Permission**: Guild owner OR club admin in the target channel  
 **Usage**: `/discussion_update discussion_id: <discussion> [title: <title>] [date: <YYYY-MM-DD>] [time: <HH:MM>] [timezone: <time zone>] [location: <location>] [channel: <channel_id>]`
 
-**Note**: Use autocomplete to select from available discussions
+**Note**: Use autocomplete to select from available discussions. A new date or time also needs a `timezone`
 
 **Examples**:
 ```
-/discussion_update discussion_id: "Character Analysis — 2026-05-15" title: "Character Deep Dive" date: 2026-05-22
+/discussion_update discussion_id: "Character Analysis — 2026-05-15" title: "Character Deep Dive" date: 2026-05-22 timezone: America/New_York
 /discussion_update discussion_id: "Theme Discussion — 2026-05-25" title: "Major Themes" channel: 123456789
 ```
 
@@ -304,7 +304,7 @@ Fresh server setup from an `#admin` channel (channel ID: `123456`):
 6. /session_update due_date: 2026-06-15 channel: 123456
    ✅ Due date set
 
-7. /discussion_add title: "Character Analysis" date: 2026-05-15 time: 18:00 channel: 123456
+7. /discussion_add title: "Character Analysis" date: 2026-05-15 time: 18:00 timezone: America/New_York channel: 123456
    ✅ Discussion added
 
 8. /discussion_sync channel: 123456

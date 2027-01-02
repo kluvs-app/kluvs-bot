@@ -105,6 +105,13 @@ class TestGeneralCommandsComprehensive(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Kluvs commands", embed.title)
         self.assertIn("commands available", embed.description)
 
+    async def test_help_command_links_to_the_faq(self):
+        """Test that help points to the FAQ"""
+        interaction = AsyncMock()
+        await self.commands['help']['func'](interaction)
+        embed = interaction.response.send_message.call_args.kwargs['embed']
+        self.assertIn("(https://kluvs.com/faq)", embed.fields[-1].value)
+
     async def test_help_command_has_reading_commands(self):
         """Test that help command includes reading commands"""
         # Mock interaction

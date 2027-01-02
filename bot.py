@@ -10,7 +10,6 @@ from discord.ext import commands
 
 from config import BotConfig
 from api import BookClubAPI
-from services.openai_service import OpenAIService
 from utils.errors import handle_command_error
 from utils.monitoring import init_sentry, report_error
 from events.message_handler import setup_message_handlers
@@ -32,7 +31,6 @@ class BookClubBot(commands.Bot):
         
         # Initialize services
         self.api = BookClubAPI(self.config.SUPABASE_URL, self.config.SUPABASE_KEY)
-        self.openai_service = OpenAIService(self.config.KEY_OPENAI)
         
         # Register cogs
         self.load_cogs()

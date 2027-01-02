@@ -24,7 +24,6 @@ TEST_GUILD_ID=test_guild_snowflake_id
 DEV_TOKEN=your_discord_bot_token
 DEV_SUPABASE_URL=http://localhost:54321
 DEV_SUPABASE_KEY=your_supabase_anon_key
-KEY_OPEN_AI=your_openai_api_key
 GOOGLE_BOOKS_API_KEY=your_google_books_api_key
 SENTRY_DSN=your_sentry_dsn  # Optional: errors are only reported when set
 ```
@@ -34,7 +33,6 @@ SENTRY_DSN=your_sentry_dsn  # Optional: errors are only reported when set
 TOKEN=your_discord_bot_token
 SUPABASE_URL=your_supabase_url
 SUPABASE_KEY=your_supabase_anon_key
-KEY_OPEN_AI=your_openai_api_key
 GOOGLE_BOOKS_API_KEY=your_google_books_api_key
 SENTRY_DSN=your_sentry_dsn  # Optional: errors are only reported when set
 ```
@@ -47,7 +45,7 @@ SENTRY_DSN=your_sentry_dsn  # Optional: errors are only reported when set
 - `member_commands.py` — Join/leave book clubs
 - `admin_commands.py` — Server/club/member/session/discussion management (slash commands)
 
-**Service layer:** `OpenAIService` (GPT summaries and chat), `BookClubAPI` (REST client)
+**Service layer:** `BookClubAPI` (REST client)
 
 **API client:** Custom exceptions, retry logic, guild-aware ops, book search autocomplete
 
@@ -60,7 +58,6 @@ kluvs-bot/
 ├── api/              # Supabase API client
 ├── cogs/             # Commands (general, session, member, admin)
 ├── events/           # Message handlers
-├── services/         # OpenAI integration
 ├── tests/            # Unit tests
 ├── utils/            # Utilities
 ├── bot.py            # Main bot
@@ -111,4 +108,3 @@ python -m unittest tests.test_bookclub_api  # Specific module
 
 - **Discord API** — Bot interface
 - **Supabase** — PostgreSQL + Edge Functions
-- **OpenAI GPT-3.5** — Summaries & chat
