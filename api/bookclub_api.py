@@ -553,31 +553,6 @@ class BookClubAPI:
         except requests.exceptions.RequestException as e:
             self._handle_request_error(e, "member", str(member_id))
     
-    def delete_member(self, member_id: int) -> Dict:
-        """
-        Delete a member.
-        
-        Args:
-            member_id: The ID of the member to delete
-            
-        Returns:
-            Dict containing success status and message
-            
-        Raises:
-            ResourceNotFoundError: If the member doesn't exist
-            AuthenticationError: If there's an authentication issue
-            APIError: For other API errors
-        """
-        url = f"{self.functions_url}/member"
-        params = {"id": member_id}
-        
-        try:
-            response = requests.delete(url, headers=self.headers, params=params)
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            self._handle_request_error(e, "member", str(member_id))
-    
     # Session Methods (unchanged - sessions are tied to clubs, which are server-specific)
     def get_session(self, session_id: str) -> Dict:
         """

@@ -187,10 +187,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
             'discord_id': '111111',
             'clubs': [{'id': 'club-1', 'name': 'Test Book Club'}]
         })
-        self.bot.api.delete_member = MagicMock(return_value={
-            'success': True,
-            'message': 'Member deleted'
-        })
+        self.bot.api.update_member = MagicMock(return_value={'success': True})
 
         # Mock interaction
         interaction = AsyncMock()
@@ -210,7 +207,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         # Verify API was called correctly
         self.bot.api.find_club_in_channel.assert_called_once_with('789012', '123456')
         self.bot.api.get_member_by_discord_id.assert_called_once_with('111111')
-        self.bot.api.delete_member.assert_called_once_with('member-1')
+        self.bot.api.update_member.assert_called_once_with('member-1', {'remove_from_club': 'club-1'})
 
         # Verify response was sent
         interaction.followup.send.assert_called_once()
@@ -257,15 +254,22 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         # Verify defer was called
         interaction.response.defer.assert_called_once()
 
-        # Verify update_member was called (not delete_member)
-        self.bot.api.update_member.assert_called_once()
-        call_args = self.bot.api.update_member.call_args
-        self.assertEqual(call_args[0][0], 'member-1')
-        # Verify that remaining clubs only include club-2
-        self.assertEqual(call_args[0][1]['clubs'], ['club-2'])
+        # Verify the user only left this club
+        self.bot.api.update_member.assert_called_once_with('member-1', {'remove_from_club': 'club-1'})
 
-        # Verify delete_member was NOT called
-        self.bot.api.delete_member.assert_not_called()
+    async def test_leave_command_owner(self):
+        """Test that a club's owner can't leave it"""
+        self.bot.api.find_club_in_channel = MagicMock(return_value={'id': 'club-1', 'name': 'Test Book Club'})
+        self.bot.api.get_member_by_discord_id = MagicMock(return_value={
+            'id': 'member-1',
+            'clubs': [{'id': 'club-1', 'role': 'owner'}]
+        })
+        interaction = AsyncMock()
+
+        await self.commands['leave']['func'](interaction)
+
+        self.assertIn("You own **Test Book Club**", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_member.assert_not_called()
 
     async def test_leave_command_not_member(self):
         """Test the leave command when user is not a member"""
