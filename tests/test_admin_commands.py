@@ -286,7 +286,7 @@ class TestLinkClubCommand(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(call_args[0], self.club_id)
         self.assertIn("discord_channel", call_args[1])
         interaction.followup.send.assert_called_once()
-        self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("can join with `/join`", interaction.followup.send.call_args.kwargs["embed"].description)
 
     async def test_link_club_success_admin(self):
         interaction = _make_interaction(user_id="111")
@@ -879,7 +879,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
             member.id = 42
             await self.commands["member_remove"]["func"](interaction, member=member)
         self.bot.api.update_member.assert_called_once_with(42, {"remove_from_club": "club-1"})
-        self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("can use `/join` again", interaction.followup.send.call_args.kwargs["embed"].description)
 
     async def test_member_remove_owner(self):
         interaction = _make_interaction(user_id="111")

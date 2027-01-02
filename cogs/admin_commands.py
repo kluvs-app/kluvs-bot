@@ -697,7 +697,10 @@ def setup_admin_commands(bot):
         club_name = club_data.get("name", club_id)
         embed = create_embed(
             title="Club linked",
-            description=f"**{club_name}** is now linked to {interaction.channel.mention}.",
+            description=(
+                f"**{club_name}** is now linked to {interaction.channel.mention}. "
+                "Anyone who can use this channel can join with `/join`."
+            ),
             color_key="success"
         )
         await send_ephemeral(interaction, embed=embed)
@@ -810,7 +813,10 @@ def setup_admin_commands(bot):
             await asyncio.to_thread(bot.api.update_member, member_data["id"], {"remove_from_club": club_data["id"]})
             embed = create_embed(
                 title="Member removed",
-                description=f"**{member.display_name}** is no longer in the club.",
+                description=(
+                    f"**{member.display_name}** is no longer in the club. "
+                    "They can use `/join` again while they have access to its channel."
+                ),
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
