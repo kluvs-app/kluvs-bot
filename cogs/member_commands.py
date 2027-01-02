@@ -55,22 +55,15 @@ def setup_member_commands(bot):
             )
             return
 
-        # Create or update the member
-        member_data = {
-            "name": interaction.user.display_name,
-            "discord_id": discord_id,
-            "handle": interaction.user.name,
-            "clubs": [club_id]
-        }
-
-        # If the user is already a member of other clubs, preserve those
         if existing_member:
-            existing_clubs = [club['id'] for club in existing_member.get('clubs', [])]
-            member_data["clubs"] = list(set(existing_clubs + [club_id]))
-            member_id = existing_member['id']
-            bot.api.update_member(member_id, member_data)
+            bot.api.update_member(existing_member['id'], {"add_to_club": club_id})
         else:
-            bot.api.create_member(member_data)
+            # The API generates a handle. Discord usernames aren't always valid ones
+            bot.api.create_member({
+                "name": interaction.user.display_name,
+                "discord_id": discord_id,
+                "clubs": [club_id]
+            })
 
         embed = create_embed(
             title="📚 Welcome to the Club!",

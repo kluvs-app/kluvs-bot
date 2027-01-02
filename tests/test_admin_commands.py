@@ -716,14 +716,10 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         new_member = MagicMock()
         new_member.id = 222
         new_member.display_name = "Alice"
-        new_member.name = "alice_handle"
-        new_member.display_avatar.url = "https://discord.com/avatar/222"
         await self.commands["member_add"]["func"](interaction, member=new_member)
-        call_args = self.bot.api.create_member.call_args[0][0]
-        self.assertEqual(call_args["name"], "Alice")
-        self.assertEqual(call_args["discord_id"], "222")
-        self.assertEqual(call_args["handle"], "alice_handle")
-        self.assertEqual(call_args["clubs"], ["club-1"])
+        self.bot.api.create_member.assert_called_once_with(
+            {"name": "Alice", "discord_id": "222", "clubs": ["club-1"]}
+        )
 
     async def test_member_add_already_in_club(self):
         interaction = _make_interaction(user_id="111")
@@ -757,7 +753,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         new_member.display_name = "Alice"
         await self.commands["member_add"]["func"](interaction, member=new_member)
         self.bot.api.update_member.assert_called_once_with(
-            99, {"clubs": ["club-other", "club-1"]}
+            99, {"add_to_club": "club-1"}
         )
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
@@ -1031,6 +1027,7 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.bot, self.commands = _make_bot()
         self.club = _club_with_admin("111")
+        self.club_without_session = {**self.club, "active_session": None}
 
     async def test_session_create_success(self):
         cases = [
@@ -1041,7 +1038,7 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         for book, import_args in cases:
             with self.subTest(book=book):
                 interaction = _make_interaction(user_id="111")
-                self.bot.api.find_club_in_channel.return_value = self.club
+                self.bot.api.find_club_in_channel.return_value = self.club_without_session
                 self.bot.api.import_book = AsyncMock(return_value={"book": {"id": 42}})
                 self.bot.api.create_session.reset_mock()
                 self.bot.api.create_session.return_value = {"success": True}
@@ -1068,7 +1065,7 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         for error, message in cases:
             with self.subTest(message=message):
                 interaction = _make_interaction(user_id="111")
-                self.bot.api.find_club_in_channel.return_value = self.club
+                self.bot.api.find_club_in_channel.return_value = self.club_without_session
                 self.bot.api.import_book = AsyncMock(side_effect=error)
                 await self.commands["session_create"]["func"](
                     interaction,
@@ -1080,7 +1077,7 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
 
     async def test_session_create_permission_denied(self):
         interaction = _make_interaction(user_id="999", is_owner=False)
-        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.find_club_in_channel.return_value = self.club_without_session
         await self.commands["session_create"]["func"](
             interaction,
             book="kluvs:42",
@@ -1106,7 +1103,7 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
 
     async def test_session_create_api_error(self):
         interaction = _make_interaction(user_id="111")
-        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.find_club_in_channel.return_value = self.club_without_session
         self.bot.api.create_session.side_effect = APIError("failed")
         with self.assertRaises(APIError):
             await self.commands["session_create"]["func"](
@@ -1117,7 +1114,7 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
 
     async def test_session_create_invalid_date_format(self):
         interaction = _make_interaction(user_id="111")
-        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.find_club_in_channel.return_value = self.club_without_session
         await self.commands["session_create"]["func"](
             interaction,
             book="kluvs:42",
@@ -1127,7 +1124,7 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.api.create_session.assert_not_called()
 
     async def test_session_create_invalid_book_format(self):
-        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.find_club_in_channel.return_value = self.club_without_session
         self.bot.api.import_book = AsyncMock()
         for book in ["Dune", "kluvs:", "kluvs:abc", "hardcover:12x", "google:", "google:a b", "other:1"]:
             with self.subTest(book=book):
@@ -1138,6 +1135,15 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
                     due_date="2026-06-15"
                 )
                 self.assertIn("❌ Invalid book selection", interaction.followup.send.call_args.args[0])
+        self.bot.api.import_book.assert_not_called()
+        self.bot.api.create_session.assert_not_called()
+
+    async def test_session_create_with_active_session(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.import_book = AsyncMock()
+        await self.commands["session_create"]["func"](interaction, book="hardcover:7", due_date="2026-06-15")
+        self.assertIn("already has an active session", interaction.followup.send.call_args.args[0])
         self.bot.api.import_book.assert_not_called()
         self.bot.api.create_session.assert_not_called()
 

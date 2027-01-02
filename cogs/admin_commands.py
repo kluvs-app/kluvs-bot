@@ -310,7 +310,6 @@ def setup_admin_commands(bot):
                 created = bot.api.create_member({
                     "name": interaction.user.display_name,
                     "discord_id": str(interaction.user.id),
-                    "handle": interaction.user.name,
                 })
                 owner_id = created.get("member", created)["id"]
 
@@ -481,7 +480,6 @@ def setup_admin_commands(bot):
                 created = bot.api.create_member({
                     "name": interaction.user.display_name,
                     "discord_id": str(interaction.user.id),
-                    "handle": interaction.user.name,
                 })
                 owner_id = created.get("member", created)["id"]
 
@@ -694,16 +692,14 @@ def setup_admin_commands(bot):
         try:
             existing = bot.api.get_member_by_discord_id(str(member.id))
             if existing:
-                current_club_ids = [c["id"] for c in existing.get("clubs", [])]
-                if club_data["id"] in current_club_ids:
+                if club_data["id"] in [c["id"] for c in existing.get("clubs", [])]:
                     await send_ephemeral(interaction,f"**{member.display_name}** is already a member of this club.")
                     return
-                bot.api.update_member(existing["id"], {"clubs": current_club_ids + [club_data["id"]]})
+                bot.api.update_member(existing["id"], {"add_to_club": club_data["id"]})
             else:
                 bot.api.create_member({
                     "name": member.display_name,
                     "discord_id": str(member.id),
-                    "handle": member.name,
                     "clubs": [club_data["id"]]
                 })
             embed = create_embed(
@@ -860,6 +856,13 @@ def setup_admin_commands(bot):
             await send_ephemeral(interaction,
                 "❌ You need to be an Admin to create a session.",
                 ephemeral=True
+            )
+            return
+
+        if club_data.get("active_session"):
+            await send_ephemeral(interaction,
+                "This club already has an active session. Use `/session_update` to change it, "
+                "or `/session_finish` to finish it first."
             )
             return
 
