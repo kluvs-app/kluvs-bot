@@ -4,6 +4,7 @@ Tests for OpenAI service
 import unittest
 from unittest.mock import patch, MagicMock, AsyncMock
 import asyncio
+import threading
 
 from services.openai_service import OpenAIService
 from openai import RateLimitError, APIConnectionError, APIError, OpenAIError
@@ -40,7 +41,7 @@ class TestOpenAIService(unittest.TestCase):
             self.openai_service = OpenAIService(self.api_key)
             
             # Verify the openai Client was initialized with the correct API key
-            mock_openai_client.assert_called_once_with(api_key=self.api_key)
+            mock_openai_client.assert_called_once_with(api_key=self.api_key, timeout=30)
 
     def test_init(self):
         """Test service initialization"""
@@ -84,6 +85,15 @@ class TestOpenAIService(unittest.TestCase):
 
         # Verify the response is correct
         self.assertEqual(response, "This is a test response")
+
+    def test_get_response_runs_off_the_main_thread(self):
+        """Test that waiting for OpenAI doesn't block the bot"""
+        threads = []
+        with patch.object(self.openai_service, 'create_chat_completion') as mock_create_chat:
+            mock_create_chat.side_effect = lambda messages: threads.append(threading.current_thread())
+            asyncio.run(self.openai_service.get_response("Hi"))
+        self.assertEqual(len(threads), 1)
+        self.assertIsNot(threads[0], threading.main_thread())
 
     @patch('builtins.print')
     def test_get_response_success(self, mock_print):

@@ -1,6 +1,8 @@
 """
 Session-related commands (book, due_date, session, discussions)
 """
+import asyncio
+
 import discord
 from discord import app_commands
 
@@ -29,7 +31,7 @@ def setup_session_commands(bot):
         channel_id = str(interaction.channel_id)
         
         # Find the club associated with this Discord channel
-        club_data = bot.api.find_club_in_channel(channel_id, guild_id)
+        club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         
         if not club_data:
             # Raise an exception that the bot's error handler will catch

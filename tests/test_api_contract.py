@@ -4,6 +4,7 @@ Checks the bot against the saved API spec (api/openapi.json, updated with `make 
 Runs the real commands with a fake API that checks every request, and its own replies, against the spec.
 """
 import json
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -144,6 +145,10 @@ class FakeAPI:
         path = url.split("/functions/v1")[1]
         call = f"{method.upper()} {path}"
         self.calls.append(call)
+        if threading.current_thread() is threading.main_thread():
+            self.problems.append(f"{call} blocks the bot. Call it with asyncio.to_thread")
+        if not kwargs.get("timeout"):
+            self.problems.append(f"{call} has no timeout")
         operation = SPEC["paths"].get(path, {}).get(method)
         if not operation:
             raise AssertionError(f"{call} isn't in the spec")

@@ -1,6 +1,7 @@
 """
 Member-related commands (join, leave)
 """
+import asyncio
 import logging
 
 import discord
@@ -36,7 +37,7 @@ def setup_member_commands(bot):
         discord_id = str(interaction.user.id)
 
         # Find the club associated with this Discord channel
-        club_data = bot.api.find_club_in_channel(channel_id, guild_id)
+        club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
 
         if not club_data:
             await interaction.followup.send(
@@ -48,7 +49,7 @@ def setup_member_commands(bot):
         club_name = club_data['name']
 
         # Check if the user is already a member
-        existing_member = bot.api.get_member_by_discord_id(discord_id)
+        existing_member = await asyncio.to_thread(bot.api.get_member_by_discord_id, discord_id)
         if existing_member and club_id in [club['id'] for club in existing_member.get('clubs', [])]:
             await interaction.followup.send(
                 f"ℹ️ You're already a member of **{club_name}**!"
@@ -56,10 +57,10 @@ def setup_member_commands(bot):
             return
 
         if existing_member:
-            bot.api.update_member(existing_member['id'], {"add_to_club": club_id})
+            await asyncio.to_thread(bot.api.update_member, existing_member['id'], {"add_to_club": club_id})
         else:
             # The API generates a handle. Discord usernames aren't always valid ones
-            bot.api.create_member({
+            await asyncio.to_thread(bot.api.create_member, {
                 "name": interaction.user.display_name,
                 "discord_id": discord_id,
                 "clubs": [club_id]
@@ -92,7 +93,7 @@ def setup_member_commands(bot):
         discord_id = str(interaction.user.id)
 
         # Find the club associated with this Discord channel
-        club_data = bot.api.find_club_in_channel(channel_id, guild_id)
+        club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
 
         if not club_data:
             await interaction.followup.send(
@@ -104,7 +105,7 @@ def setup_member_commands(bot):
         club_name = club_data['name']
 
         # Get the member by Discord ID
-        member = bot.api.get_member_by_discord_id(discord_id)
+        member = await asyncio.to_thread(bot.api.get_member_by_discord_id, discord_id)
 
         if not member:
             await interaction.followup.send(
@@ -127,7 +128,7 @@ def setup_member_commands(bot):
             )
             return
 
-        bot.api.update_member(member['id'], {"remove_from_club": club_id})
+        await asyncio.to_thread(bot.api.update_member, member['id'], {"remove_from_club": club_id})
 
         embed = create_embed(
             title="👋 See You Later!",

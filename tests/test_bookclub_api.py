@@ -8,7 +8,7 @@ import asyncio
 
 # Add parent directory to path to import the BookClubAPI class
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from api.bookclub_api import BookClubAPI, ResourceNotFoundError, ServiceUnavailableError, ValidationError, AuthenticationError, APIError
+from api.bookclub_api import REQUEST_TIMEOUT, BookClubAPI, ResourceNotFoundError, ServiceUnavailableError, ValidationError, AuthenticationError, APIError
 from version import __version__
 
 class TestBookClubAPI(unittest.TestCase):
@@ -49,6 +49,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_post.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/server",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"id": self.test_guild_id, "name": "Test Server"}
         )
 
@@ -75,6 +76,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/server",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": self.test_guild_id}
         )
 
@@ -100,6 +102,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_put.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/server",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"id": self.test_guild_id, "name": "Updated Server"}
         )
 
@@ -123,6 +126,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_delete.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/server",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": self.test_guild_id}
         )
 
@@ -153,6 +157,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/club",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": "club-1", "server_id": self.test_guild_id}
         )
 
@@ -176,6 +181,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/club",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": "club-uuid-1"}
         )
 
@@ -223,6 +229,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_post.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/club",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json=expected_data
         )
 
@@ -249,6 +256,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_put.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/club",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"id": "club-1", "server_id": self.test_guild_id, **update_data}
         )
 
@@ -272,6 +280,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_delete.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/club",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": "club-1", "server_id": self.test_guild_id}
         )
 
@@ -301,6 +310,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/member",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": 1}
         )
 
@@ -334,6 +344,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_post.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/member",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json=member_data
         )
 
@@ -368,6 +379,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_put.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/member",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"id": 1, **update_data}
         )
 
@@ -391,6 +403,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/member",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"discord_id": "123456789"}
         )
 
@@ -434,6 +447,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/session",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": "session-1"}
         )
 
@@ -473,6 +487,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_post.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/session",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json=session_data
         )
 
@@ -509,6 +524,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_put.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/session",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"id": "session-1", **update_data}
         )
 
@@ -532,6 +548,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_delete.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/session",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": "session-1"}
         )
 
@@ -553,6 +570,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_put.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/session",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"id": "session-1", "finish": True},
         )
 
@@ -612,6 +630,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_put.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/session",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"id": "session-1", "session_members": members},
         )
 
@@ -692,6 +711,13 @@ class TestBookClubAPI(unittest.TestCase):
         self.assertIn("server is running", str(context.exception))
 
     @patch('requests.get')
+    def test_timeout(self, mock_get):
+        """Test that a slow API counts as unavailable"""
+        mock_get.side_effect = requests.exceptions.ReadTimeout("Read timed out")
+        with self.assertRaises(ServiceUnavailableError):
+            self.api.get_club("club-1", self.test_guild_id)
+
+    @patch('requests.get')
     def test_service_unavailable(self, mock_get):
         """Test temporary outages are told apart from other API errors."""
         for status_code in (502, 503, 504):
@@ -744,6 +770,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/club",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"discord_channel": "123456789", "server_id": self.test_guild_id}
         )
 
@@ -806,7 +833,8 @@ class TestBookClubAPI(unittest.TestCase):
         self.assertEqual(len(result["servers"]), 2)
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/server",
-            headers=self.api.headers
+            headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT
         )
 
     @patch('requests.get')
@@ -835,6 +863,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/server",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": self.test_guild_id}
         )
 
@@ -865,6 +894,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/book-search",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"q": "dune", "limit": 25}
         )
 
@@ -889,6 +919,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_post.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/book-import",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"hardcover_book_id": 312460}
         )
 
@@ -906,6 +937,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_post.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/book-import",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"google_volume_id": "abc_12-3"}
         )
 
@@ -1109,6 +1141,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_post.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/discussion",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json=discussion_data
         )
 
@@ -1147,6 +1180,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_put.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/discussion",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"id": "discussion-123", **update_data}
         )
 
@@ -1178,6 +1212,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_delete.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/discussion",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": "discussion-123"}
         )
 
