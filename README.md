@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/kluvs-app/kluvs-bot/workflows/Run%20Tests/badge.svg)](https://github.com/kluvs-app/kluvs-bot/actions)
 [![codecov](https://codecov.io/gh/kluvs-app/kluvs-bot/branch/main/graph/badge.svg)](https://codecov.io/gh/kluvs-app/kluvs-bot)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](https://www.python.org/downloads/)
 [![Discord.py](https://img.shields.io/badge/discord.py-latest-blue.svg)](https://github.com/Rapptz/discord.py)
 
 <div align="center">
@@ -78,7 +78,7 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 ### Local Development
 
 **Prerequisites:**
-- Python 3.9+
+- Python 3.14
 - Discord Bot Token
 - Supabase Account
 
@@ -115,7 +115,7 @@ make coverage      # Run with coverage report
 
 - **discord.py** — Discord bot framework
 - **Supabase** — PostgreSQL database with Edge Functions
-- **Python 3.9+** — Core runtime
+- **Python 3.14** — Core runtime
 
 **Design patterns:**
 - Command cogs organized by functional area

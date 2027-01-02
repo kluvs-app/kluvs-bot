@@ -368,7 +368,7 @@ Location: `.github/workflows/run-tests.yml`
 - All pushes to `main` branch
 
 **What it does:**
-1. Sets up Python 3.9 environment
+1. Sets up the Python version in `.python-version`
 2. Installs dependencies: `make install`
 3. Runs tests with coverage: `make coverage`
 4. Generates coverage XML: `.venv/bin/python -m coverage xml`
