@@ -1,7 +1,8 @@
 """
-Session-related commands (book, due_date, session, discussions)
+Session-related commands (club, book, due_date, session, discussions)
 """
 import asyncio
+from datetime import datetime, timezone
 
 import discord
 from discord import app_commands
@@ -41,6 +42,60 @@ def setup_session_commands(bot):
             return None, None
             
         return club_data, club_data['active_session']
+
+    @bot.tree.command(name="club", description="Show the book club at a glance")
+    @app_commands.guild_only()
+    async def club_command(interaction: discord.Interaction):
+        if not interaction.guild_id:
+            await interaction.response.send_message(
+                "This command only works in a Discord server, not in DMs.",
+                ephemeral=True
+            )
+            return
+        await interaction.response.defer()
+
+        channel_id = str(interaction.channel_id)
+        club = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, str(interaction.guild_id))
+        if not club:
+            raise NoClubInChannelError(f"No book club found in channel {channel_id}")
+
+        session = club.get('active_session')
+        if session:
+            book = session['book']
+            fields = [
+                {"name": "Reading now", "value": f"{book['title']}, by {book['author']}"},
+                {"name": "Due", "value": session['due_date'] or "Not set"},
+            ]
+        else:
+            fields = [{"name": "Reading now", "value": "Nothing right now"}]
+
+        now = datetime.now(timezone.utc)
+        upcoming = [
+            discussion for discussion in (session or {}).get('discussions', [])
+            if datetime.fromisoformat(discussion['scheduled_at']) >= now
+        ]
+        if upcoming:
+            discussion = min(upcoming, key=lambda d: datetime.fromisoformat(d['scheduled_at']))
+            meetup = (
+                f"{discussion['title']}, {to_discord_timestamp(discussion['scheduled_at'])}, "
+                f"{discussion.get('location') or 'TBD'}"
+            )
+        else:
+            meetup = "None scheduled"
+        fields.append({"name": "Next meetup", "value": meetup})
+
+        members = club.get('members', [])
+        runners = [f"{m['name']} (owner)" for m in members if m.get('role') == 'owner']
+        runners += [m['name'] for m in members if m.get('role') == 'admin']
+        if runners:
+            fields.append({"name": "Run by", "value": ", ".join(runners)})
+
+        fields.append({"name": "Members", "value": str(len(members))})
+        fields.append({"name": "Books read", "value": str(len(club.get('past_sessions', [])))})
+        if club.get('founded_date'):
+            fields.append({"name": "Founded", "value": club['founded_date'][:4]})
+
+        await interaction.followup.send(embed=create_embed(title=club['name'], color_key="info", fields=fields))
 
     @bot.tree.command(name="book", description="Show current book details")
     @app_commands.guild_only()
@@ -188,7 +243,7 @@ def setup_session_commands(bot):
             formatted_when = to_discord_timestamp(discussion['scheduled_at'])
             fields.append({
                 "name": f"Discussion {i+1}: {discussion['title']}",
-                "value": f"**When**: {formatted_when}\n**Location**: {discussion.get('location', 'TBD')}",
+                "value": f"**When**: {formatted_when}\n**Location**: {discussion.get('location') or 'TBD'}",
                 "inline": False
             })
         

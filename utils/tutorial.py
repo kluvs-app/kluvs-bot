@@ -29,6 +29,7 @@ MEMBER_PAGES = [
     (
         "Follow the reading session",
         "A session is the book your club is reading now. Use these in your club's channel:\n"
+        "• `/club` - Show the book club at a glance\n"
         "• `/session` - Show all session details\n"
         "• `/book` - Show current book details\n"
         "• `/due_date` - Show the session's due date",

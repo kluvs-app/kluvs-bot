@@ -216,6 +216,8 @@ CASES = [
     ("join", {}, NO_MEMBER, "POST /member"),
     ("join", {}, {"GET /member": _member("club-2"), **ADDED_TO_CLUB}, "PUT /member"),
     ("leave", {}, {"GET /member": _member("club-1", role="member")}, "PUT /member"),
+    ("club", {}, {}, "GET /club"),
+    ("club", {}, NO_SESSION, "GET /club"),
     ("session", {}, {}, "GET /club"),
     ("book", {}, {}, "GET /club"),
     ("due_date", {}, {}, "GET /club"),

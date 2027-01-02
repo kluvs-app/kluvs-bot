@@ -27,6 +27,7 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 - `/help` — Getting started guide
 - `/tutorial` — Take a quick tour of Kluvs
 - `/usage` — View all available commands
+- `/club` — Show the book club at a glance
 - `/session` — Show all session details
 - `/book` — Show current book details
 - `/due_date` — Show session due date
