@@ -11,6 +11,7 @@ import discord
 import pytz
 from discord import app_commands
 
+from utils.constants import NO_CLUB_IN_THAT_CHANNEL, NOT_CLUB_ADMIN
 from utils.embeds import create_embed
 from utils.datetime_helpers import (
     find_timezone,
@@ -243,7 +244,7 @@ def setup_admin_commands(bot):
             club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, str(interaction.guild_id))
             if not await _can_manage_clubs(interaction, club_data):
                 await interaction.response.send_message(
-                    "You need to be a club admin or owner to do that.",
+                    NOT_CLUB_ADMIN,
                     ephemeral=True
                 )
                 return
@@ -498,7 +499,7 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return
@@ -561,12 +562,12 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return
         if not club_data:
-            await send_ephemeral(interaction,"There's no book club in that channel.")
+            await send_ephemeral(interaction,NO_CLUB_IN_THAT_CHANNEL)
             return
 
         update = {}
@@ -606,12 +607,12 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return
         if not club_data:
-            await send_ephemeral(interaction,"There's no book club in that channel.")
+            await send_ephemeral(interaction,NO_CLUB_IN_THAT_CHANNEL)
             return
 
         confirmed = await _confirm(
@@ -720,12 +721,12 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return
         if not club_data:
-            await send_ephemeral(interaction,"There's no book club in that channel.")
+            await send_ephemeral(interaction,NO_CLUB_IN_THAT_CHANNEL)
             return
         try:
             existing = await asyncio.to_thread(bot.api.get_member_by_discord_id, str(member.id))
@@ -766,12 +767,12 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return
         if not club_data:
-            await send_ephemeral(interaction,"There's no book club in that channel.")
+            await send_ephemeral(interaction,NO_CLUB_IN_THAT_CHANNEL)
             return
 
         try:
@@ -840,12 +841,12 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return
         if not club_data:
-            await send_ephemeral(interaction,"There's no book club in that channel.")
+            await send_ephemeral(interaction,NO_CLUB_IN_THAT_CHANNEL)
             return
         try:
             member_data = await asyncio.to_thread(bot.api.get_member_by_discord_id, str(member.id))
@@ -891,7 +892,7 @@ def setup_admin_commands(bot):
 
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return
@@ -963,7 +964,7 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return
@@ -1059,7 +1060,7 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return
@@ -1113,7 +1114,7 @@ def setup_admin_commands(bot):
             return
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return
@@ -1189,7 +1190,7 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return
@@ -1306,7 +1307,7 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return
@@ -1427,7 +1428,7 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return
@@ -1481,7 +1482,7 @@ def setup_admin_commands(bot):
         club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         if not await _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
-                "You need to be a club admin or owner to do that.",
+                NOT_CLUB_ADMIN,
                 ephemeral=True
             )
             return

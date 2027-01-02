@@ -6,7 +6,7 @@ import os
 import aiohttp
 import discord
 
-from utils.constants import BOT_ID
+from utils.constants import BOT_ID, FAQ_SETUP_URL, FAQ_URL
 from utils.embeds import create_embed
 
 
@@ -127,7 +127,13 @@ def setup_general_commands(bot):
 
         embed.add_field(
             name="Server admin?",
-            value="Use `/setup` to create a book club.",
+            value=f"Use `/setup` to create a book club. Here's a [setup guide]({FAQ_SETUP_URL}).",
+            inline=False
+        )
+
+        embed.add_field(
+            name="Questions?",
+            value=f"Find answers in our [FAQ]({FAQ_URL}).",
             inline=False
         )
 

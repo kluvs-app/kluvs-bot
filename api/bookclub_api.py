@@ -338,15 +338,12 @@ class BookClubAPI:
         Create a new club with all its associated data.
         
         Args:
-            club_data: Dict containing club data including name, discord_channel, members, etc.
+            club_data: Dict containing club data including name, discord_channel, owner_member_id, etc.
                 Example:
                 {
                     "name": "Classic Literature Club",
                     "discord_channel": "123456789012345678",  # Optional
-                    "members": [  # Optional
-                        {"id": 1, "name": "John Doe"},
-                        {"id": 2, "name": "Jane Smith"}
-                    ],
+                    "owner_member_id": 1,
                     "active_session": {  # Optional
                         "book": {
                             "title": "To Kill a Mockingbird",

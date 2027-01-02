@@ -13,6 +13,7 @@ from api.bookclub_api import (
     ServiceUnavailableError,
     ValidationError,
 )
+from utils.constants import NO_CLUB_HERE, NO_CLUB_HERE_NEXT_STEP
 from utils.monitoring import report_error
 
 logger = logging.getLogger("book_club_bot")
@@ -20,7 +21,7 @@ logger = logging.getLogger("book_club_bot")
 # What went wrong, and what to do about it. The wording follows the mobile app's error messages.
 # First match wins, so subclasses go before their parents.
 _REASONS = [
-    (NoClubInChannelError, "There's no book club in this channel yet.", "An admin can create one with `/setup`."),
+    (NoClubInChannelError, NO_CLUB_HERE, NO_CLUB_HERE_NEXT_STEP),
     (ResourceNotFoundError, "We couldn't find that.", "It may have been deleted."),
     (ValidationError, "Something about that request wasn't right.", "Check the details and try again."),
     (AuthenticationError, "Kluvs doesn't have permission to do that.", "Use `/support` to let us know."),

@@ -213,7 +213,7 @@ class TestBookClubAPI(unittest.TestCase):
         # Test data
         club_data = {
             "name": "New Club",
-            "members": []
+            "owner_member_id": 1
         }
         
         # Call the method

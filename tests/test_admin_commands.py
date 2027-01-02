@@ -506,6 +506,7 @@ class TestCanManageClubs(unittest.IsolatedAsyncioTestCase):
         }
         await self.commands["club_create"]["func"](interaction, name="New Club")
         self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
+        self.assertIn("kluvs.com/faq#cant-use-admin-commands", interaction.followup.send.call_args.args[0])
 
     async def test_club_create_denied_when_no_club(self):
         interaction = _make_interaction(user_id="111", is_owner=False)
