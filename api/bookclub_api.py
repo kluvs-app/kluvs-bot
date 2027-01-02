@@ -5,6 +5,9 @@ from typing import Dict, List, Optional, Union, Any
 
 from version import __version__
 
+# Seconds to wait for a connection, then for each reply
+REQUEST_TIMEOUT = (5, 30)
+
 class APIError(Exception):
     """Raised when there's an error communicating with the API."""
     pass
@@ -87,7 +90,7 @@ class BookClubAPI:
             else:
                 raise APIError(f"API error ({status_code}): {error_text}") from error
         
-        elif isinstance(error, requests.exceptions.ConnectionError):
+        elif isinstance(error, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
             raise ServiceUnavailableError("Connection error: Could not connect to the API. "
                                           "Check if the server is running and the URL is correct.") from error
         
@@ -118,7 +121,7 @@ class BookClubAPI:
         }
         
         try:
-            response = requests.post(url, headers=self.headers, json=data)
+            response = requests.post(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -143,7 +146,7 @@ class BookClubAPI:
         params = {"id": guild_id}
         
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -163,7 +166,7 @@ class BookClubAPI:
         url = f"{self.functions_url}/server"
         
         try:
-            response = requests.get(url, headers=self.headers)
+            response = requests.get(url, headers=self.headers, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -214,7 +217,7 @@ class BookClubAPI:
         }
         
         try:
-            response = requests.put(url, headers=self.headers, json=data)
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -239,7 +242,7 @@ class BookClubAPI:
         params = {"id": guild_id}
         
         try:
-            response = requests.delete(url, headers=self.headers, params=params)
+            response = requests.delete(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -266,7 +269,7 @@ class BookClubAPI:
         params = {"id": club_id, "server_id": guild_id}
         
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -277,7 +280,7 @@ class BookClubAPI:
         url = f"{self.functions_url}/club"
         params = {"id": club_id}
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -303,7 +306,7 @@ class BookClubAPI:
         params = {"discord_channel": discord_channel_id, "server_id": guild_id}
         
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -368,7 +371,7 @@ class BookClubAPI:
         data = {**club_data, "server_id": guild_id}
         
         try:
-            response = requests.post(url, headers=self.headers, json=data)
+            response = requests.post(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -402,7 +405,7 @@ class BookClubAPI:
         data = {"id": club_id, "server_id": guild_id, **update_data}
         
         try:
-            response = requests.put(url, headers=self.headers, json=data)
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -428,7 +431,7 @@ class BookClubAPI:
         params = {"id": club_id, "server_id": guild_id}
         
         try:
-            response = requests.delete(url, headers=self.headers, params=params)
+            response = requests.delete(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -454,7 +457,7 @@ class BookClubAPI:
         params = {"id": member_id}
         
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -479,7 +482,7 @@ class BookClubAPI:
         params = {"discord_id": discord_id}
 
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -513,7 +516,7 @@ class BookClubAPI:
         url = f"{self.functions_url}/member"
         
         try:
-            response = requests.post(url, headers=self.headers, json=member_data)
+            response = requests.post(url, headers=self.headers, json=member_data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -547,7 +550,7 @@ class BookClubAPI:
         data = {"id": member_id, **update_data}
         
         try:
-            response = requests.put(url, headers=self.headers, json=data)
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -573,7 +576,7 @@ class BookClubAPI:
         params = {"id": session_id}
         
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -614,7 +617,7 @@ class BookClubAPI:
         url = f"{self.functions_url}/session"
         
         try:
-            response = requests.post(url, headers=self.headers, json=session_data)
+            response = requests.post(url, headers=self.headers, json=session_data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -666,7 +669,7 @@ class BookClubAPI:
         data = {"id": session_id, **update_data}
         
         try:
-            response = requests.put(url, headers=self.headers, json=data)
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -679,7 +682,7 @@ class BookClubAPI:
             return []
         url = f"{self.functions_url}/book-search"
         try:
-            response = requests.get(url, headers=self.headers, params={"q": query, "limit": 25})
+            response = requests.get(url, headers=self.headers, params={"q": query, "limit": 25}, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()["results"]
         except requests.exceptions.RequestException as e:
@@ -696,7 +699,7 @@ class BookClubAPI:
         else:
             data = {"google_volume_id": google_volume_id}
         try:
-            response = requests.post(url, headers=self.headers, json=data)
+            response = requests.post(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -745,7 +748,7 @@ class BookClubAPI:
         url = f"{self.functions_url}/discussion"
 
         try:
-            response = requests.post(url, headers=self.headers, json=discussion_data)
+            response = requests.post(url, headers=self.headers, json=discussion_data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -778,7 +781,7 @@ class BookClubAPI:
         data = {"id": discussion_id, **update_data}
 
         try:
-            response = requests.put(url, headers=self.headers, json=data)
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -803,7 +806,7 @@ class BookClubAPI:
         params = {"id": discussion_id}
 
         try:
-            response = requests.delete(url, headers=self.headers, params=params)
+            response = requests.delete(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             if response.status_code == 204 or not response.content:
                 return {"success": True, "message": "Discussion deleted successfully"}
@@ -830,7 +833,7 @@ class BookClubAPI:
         params = {"id": session_id}
 
         try:
-            response = requests.delete(url, headers=self.headers, params=params)
+            response = requests.delete(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -856,7 +859,7 @@ class BookClubAPI:
         data = {"id": session_id, "finish": True}
 
         try:
-            response = requests.put(url, headers=self.headers, json=data)
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -882,7 +885,7 @@ class BookClubAPI:
         data = {"id": session_id, "session_members": members}
 
         try:
-            response = requests.put(url, headers=self.headers, json=data)
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:

@@ -78,7 +78,7 @@ kluvs-bot/
 
 **Slash commands:** Use `@bot.tree.command()` decorator, support autocomplete for book search and discussion selection
 
-**Async:** All commands/interactions are async; use `AsyncMock` in tests for async methods
+**Async:** All commands/interactions are async; use `AsyncMock` in tests for async methods. Most `BookClubAPI` methods are synchronous, so call them with `await asyncio.to_thread(bot.api.get_club, ...)`; a direct call freezes the whole bot
 
 **Logging:** `logging.getLogger("book_club_bot")`, never `print`. Daily rotating logs in `logs/bot.log` with context (guild_id, user_id, member_id). Never log message text, names, or API responses
 

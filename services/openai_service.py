@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import openai
 import os
@@ -28,7 +29,7 @@ class OpenAIService:
         """Initialize the OpenAI service with your API key."""
         if not api_key:
             raise ValueError("API key cannot be empty")
-        self.client = openai.Client(api_key=api_key)
+        self.client = openai.Client(api_key=api_key, timeout=30)
     
     def create_chat_completion(
         self,
@@ -127,7 +128,7 @@ class OpenAIService:
             messages = [
                 {"role": "user", "content": f"{prompt}"}
             ]
-            response = self.create_chat_completion(messages)
+            response = await asyncio.to_thread(self.create_chat_completion, messages)
             if response:
                 return response
             else:
