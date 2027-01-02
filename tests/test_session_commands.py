@@ -301,6 +301,18 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
             'Members': '0', 'Books read': '0'
         })
 
+    async def test_club_command_no_guild(self):
+        """Outside a server, the command says so without calling the API"""
+        interaction = AsyncMock()
+        interaction.guild_id = None
+
+        await self.commands['club']['func'](interaction)
+
+        interaction.response.send_message.assert_called_once_with(
+            "This command only works in a Discord server, not in DMs.", ephemeral=True
+        )
+        self.bot.api.find_club_in_channel.assert_not_called()
+
     async def test_club_command_no_club(self):
         """A channel without a club raises the error the bot explains to the user"""
         self.bot.api.find_club_in_channel.return_value = None
