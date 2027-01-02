@@ -103,6 +103,10 @@ python -m unittest tests.test_bookclub_api  # Specific module
 5. **Log with context** (guild_id, user_id)
 6. **Update CLAUDE.md** for architecture changes
 
+## Releasing
+
+`./tools/release-process.sh <version>`, run by the user (see `docs/RELEASE_PROCESS.md`). Never bump `version.py` in a PR
+
 ## External Services
 
 - **Discord API** — Bot interface

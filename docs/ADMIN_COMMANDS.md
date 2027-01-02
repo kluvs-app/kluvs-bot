@@ -18,7 +18,7 @@ issued from a dedicated `#admin` channel without needing to navigate to the club
 ```
 # From #admin channel, targeting #book-club (id: 123456789)
 /member_add user: alice channel: 123456789
-/session_create title: "Dune" author: "Frank Herbert" channel: 123456789
+/session_update due_date: 2026-06-15 channel: 123456789
 /club_delete channel: 123456789
 ```
 
@@ -48,7 +48,7 @@ Updates the server's registered name.
 
 ### `/server_delete`
 
-Deletes the server registration and ALL associated data (clubs, members, sessions, discussions).
+Removes the server's registration. Delete its clubs with `/club_delete` first.
 
 **Permission**: Guild owner only  
 **Usage**: `/server_delete`  
@@ -147,15 +147,14 @@ Updates a member's role in the club.
 
 ### `/session_create`
 
-Creates a new reading session for a club. Supports autocomplete for book search.
+Creates a new reading session for the club in the current channel. The club can't already have an active session.
 
 **Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/session_create title: "<title>" author: <author> [channel: <channel_id>]`
+**Usage**: `/session_create book: <book, selected from autocomplete> due_date: <YYYY-MM-DD>`
 
 **Examples**:
 ```
-/session_create title: "The Great Gatsby" author: "F. Scott Fitzgerald"
-/session_create title: "Dune" author: "Frank Herbert" channel: 123456789
+/session_create book: "Dune" due_date: 2026-06-30
 ```
 
 ### `/session_update`
@@ -196,35 +195,37 @@ Discussion commands manage discussion topics for reading sessions. Discussions c
 
 ### `/discussion_add`
 
-Adds a discussion topic to the active session.
+Adds a discussion to the active session and creates a Discord event for it.
 
 **Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/discussion_add title: <title> date: <YYYY-MM-DD> [channel: <channel_id>]`
+**Usage**: `/discussion_add title: <title> date: <YYYY-MM-DD> time: <HH:MM> [timezone: <time zone>] [duration: <hours>] [location: <location>] [channel: <channel_id>]`
+
+**Note**: `timezone` is UTC unless you pick one. Search for a city, such as New York
 
 **Examples**:
 ```
-/discussion_add title: "Character Analysis" date: 2026-05-15
-/discussion_add title: "Plot Summary" date: 2026-05-20 channel: 123456789
+/discussion_add title: "Character Analysis" date: 2026-05-15 time: 18:00 timezone: America/New_York
+/discussion_add title: "Plot Summary" date: 2026-05-20 time: 18:00 channel: 123456789
 ```
 
 ### `/discussion_update`
 
-Updates an existing discussion in the active session.
+Updates an existing discussion in the active session, and its Discord event.
 
 **Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/discussion_update discussion: <discussion_id> title: <title> date: <YYYY-MM-DD> [channel: <channel_id>]`
+**Usage**: `/discussion_update discussion_id: <discussion> [title: <title>] [date: <YYYY-MM-DD>] [time: <HH:MM>] [timezone: <time zone>] [location: <location>] [channel: <channel_id>]`
 
 **Note**: Use autocomplete to select from available discussions
 
 **Examples**:
 ```
-/discussion_update discussion: "Character Analysis — 2026-05-15" title: "Character Deep Dive" date: 2026-05-22
-/discussion_update discussion: "Theme Discussion — 2026-05-25" title: "Major Themes" channel: 123456789
+/discussion_update discussion_id: "Character Analysis — 2026-05-15" title: "Character Deep Dive" date: 2026-05-22
+/discussion_update discussion_id: "Theme Discussion — 2026-05-25" title: "Major Themes" channel: 123456789
 ```
 
 ### `/discussion_delete`
 
-Deletes a discussion from the active session.
+Deletes a discussion from the active session, and its Discord event.
 
 **Permission**: Guild owner OR club admin in the target channel  
 **Usage**: `/discussion_delete discussion: <discussion_id> [channel: <channel_id>]`  
@@ -272,9 +273,9 @@ First-run wizard: registers the server and creates a book club in one command.
 | Error | Cause | Solution |
 |-------|-------|----------|
 | `❌ Only the server owner can use this command` | Non-owner running a server command | Ask the guild owner |
-| `❌ You need to be a club admin or owner` | Insufficient permissions | Ask a club admin or the guild owner |
-| `❌ No book club found in that channel` | No club linked to the target channel | Create one with `/club_create` |
-| `❌ No active session found in that channel` | No reading session in progress | Create one with `/session_create` |
+| `You need to be a club admin or owner to do that.` | Insufficient permissions | Ask a club admin or the guild owner |
+| `There's no book club in that channel.` | No club linked to the target channel | Create one with `/club_create` |
+| `There's no active session in that channel.` | No reading session in progress | Create one with `/session_create` |
 | `❌ Role must be 'admin' or 'member'` | Invalid role in `/member_role` | Use `admin` or `member` |
 | `⏰ Confirmation timed out` | No response within 30 seconds | Re-run the command |
 
@@ -297,13 +298,13 @@ Fresh server setup from an `#admin` channel (channel ID: `123456`):
 4. /member_role member_id: <alice_id> role: admin channel: 123456
    ✅ Alice is now admin
 
-5. /session_create title: "Dune" author: "Frank Herbert" channel: 123456
+5. /session_create book: "Dune" due_date: 2026-06-30 (run it in the club's channel)
    ✅ Session created
 
 6. /session_update due_date: 2026-06-15 channel: 123456
    ✅ Due date set
 
-7. /discussion_add title: "Character Analysis" date: 2026-05-15 channel: 123456
+7. /discussion_add title: "Character Analysis" date: 2026-05-15 time: 18:00 channel: 123456
    ✅ Discussion added
 
 8. /discussion_sync channel: 123456
