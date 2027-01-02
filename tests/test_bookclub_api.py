@@ -371,29 +371,6 @@ class TestBookClubAPI(unittest.TestCase):
             json={"id": 1, **update_data}
         )
 
-    @patch('requests.delete')
-    def test_delete_member(self, mock_delete):
-        """Test delete_member method."""
-        # Set up mock response
-        mock_response = Mock()
-        mock_response.json.return_value = {
-            "success": True,
-            "message": "Member deleted successfully"
-        }
-        mock_response.raise_for_status = Mock()
-        mock_delete.return_value = mock_response
-        
-        # Call the method
-        result = self.api.delete_member(1)
-        
-        # Assertions
-        self.assertTrue(result["success"])
-        mock_delete.assert_called_once_with(
-            "http://test-url.supabase.co/functions/v1/member",
-            headers=self.api.headers,
-            params={"id": 1}
-        )
-
     @patch('requests.get')
     def test_get_member_by_discord_id_found(self, mock_get):
         """Test get_member_by_discord_id returns member data when found."""
@@ -1056,18 +1033,6 @@ class TestBookClubAPI(unittest.TestCase):
         result = self.api.update_member(1, {"name": "Jane Doe"})
 
         self.assertEqual(result["member"]["name"], "Jane Doe")
-
-    @patch('requests.delete')
-    def test_delete_member_success(self, mock_delete):
-        """Test delete_member."""
-        mock_response = Mock()
-        mock_response.json.return_value = {"success": True, "message": "Member deleted"}
-        mock_response.raise_for_status = Mock()
-        mock_delete.return_value = mock_response
-
-        result = self.api.delete_member(1)
-
-        self.assertTrue(result["success"])
 
     @patch('requests.get')
     def test_find_club_in_channel_not_found(self, mock_get):

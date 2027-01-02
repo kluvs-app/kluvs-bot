@@ -806,7 +806,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         self.bot.api.get_member_by_discord_id.return_value = {"id": 42, "clubs": [{"id": "club-1"}]}
-        self.bot.api.delete_member.side_effect = APIError("delete failed")
+        self.bot.api.update_member.side_effect = APIError("delete failed")
 
         with patch.object(discord.ui.View, "wait", _auto_confirm()):
             member = MagicMock()
@@ -825,7 +825,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
             self.assertIn("❌", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.delete_member.assert_not_called()
+        self.bot.api.update_member.assert_not_called()
 
     async def test_member_remove_no_club(self):
         interaction = _make_interaction(user_id="111")
@@ -838,7 +838,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
             self.assertIn("❌", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.delete_member.assert_not_called()
+        self.bot.api.update_member.assert_not_called()
 
     async def test_member_remove_not_in_club(self):
         interaction = _make_interaction(user_id="111")
@@ -852,7 +852,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
             self.assertIn("❌", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.delete_member.assert_not_called()
+        self.bot.api.update_member.assert_not_called()
 
     async def test_member_remove_not_found(self):
         interaction = _make_interaction(user_id="111")
@@ -866,7 +866,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
             self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.delete_member.assert_not_called()
+        self.bot.api.update_member.assert_not_called()
 
     async def test_member_remove_cancelled(self):
         interaction = _make_interaction(user_id="111")
@@ -876,20 +876,30 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
             member = MagicMock()
             member.id = 42
             await self.commands["member_remove"]["func"](interaction, member=member)
-        self.bot.api.delete_member.assert_not_called()
+        self.bot.api.update_member.assert_not_called()
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
     async def test_member_remove_success(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         self.bot.api.get_member_by_discord_id.return_value = {"id": 42, "clubs": [{"id": "club-1"}]}
-        self.bot.api.delete_member.return_value = {"success": True}
+        self.bot.api.update_member.return_value = {"success": True}
         with patch.object(discord.ui.View, "wait", _auto_confirm()):
             member = MagicMock()
             member.id = 42
             await self.commands["member_remove"]["func"](interaction, member=member)
-        self.bot.api.delete_member.assert_called_once_with(42)
+        self.bot.api.update_member.assert_called_once_with(42, {"remove_from_club": "club-1"})
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+
+    async def test_member_remove_owner(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.get_member_by_discord_id.return_value = {"id": 42, "clubs": [{"id": "club-1", "role": "owner"}]}
+        member = MagicMock()
+        member.id = 42
+        await self.commands["member_remove"]["func"](interaction, member=member)
+        self.assertIn("owns this club", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_member.assert_not_called()
 
     async def test_member_role_success(self):
         interaction = _make_interaction(user_id="111")

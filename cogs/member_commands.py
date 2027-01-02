@@ -120,23 +120,21 @@ def setup_member_commands(bot):
             return
 
         # Check if the user is in this club
-        member_clubs = [club['id'] for club in member.get('clubs', [])]
-        if club_id not in member_clubs:
+        membership = next((club for club in member.get('clubs', []) if club['id'] == club_id), None)
+        if not membership:
             await interaction.followup.send(
                 f"ℹ️ You're not a member of **{club_name}**."
             )
             return
 
-        # Remove the user from the club
-        member_id = member['id']
-        remaining_clubs = [c for c in member_clubs if c != club_id]
+        if membership.get('role') == 'owner':
+            await interaction.followup.send(
+                f"❌ You own **{club_name}**, so you can't leave it. "
+                "You can transfer ownership to another member in the Kluvs app first."
+            )
+            return
 
-        if remaining_clubs:
-            # Update member to remove this club
-            bot.api.update_member(member_id, {"clubs": remaining_clubs})
-        else:
-            # Delete the member entirely if they have no other clubs
-            bot.api.delete_member(member_id)
+        bot.api.update_member(member['id'], {"remove_from_club": club_id})
 
         embed = create_embed(
             title="👋 See You Later!",
