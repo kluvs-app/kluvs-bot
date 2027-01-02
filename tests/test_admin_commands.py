@@ -118,12 +118,14 @@ class TestSetupCommand(unittest.IsolatedAsyncioTestCase):
 
     async def test_setup_success_new_member(self):
         interaction = _make_interaction()
+        self.bot.api.get_server.side_effect = ResourceNotFoundError("server not found")
         self.bot.api.register_server.return_value = {"success": True}
         self.bot.api.find_club_in_channel.return_value = None
         self.bot.api.get_member_by_discord_id.return_value = None
         self.bot.api.create_member.return_value = {"member": {"id": 1, "name": "Test User"}}
         self.bot.api.create_club.return_value = {"success": True}
         await self.commands["setup"]["func"](interaction, club_name="My Book Club")
+        self.bot.api.register_server.assert_called_once_with("888", "Test Server")
         self.bot.api.create_club.assert_called_once()
         call_kwargs = self.bot.api.create_club.call_args[0][0]
         self.assertEqual(call_kwargs["name"], "My Book Club")
@@ -144,12 +146,12 @@ class TestSetupCommand(unittest.IsolatedAsyncioTestCase):
 
     async def test_setup_server_already_registered(self):
         interaction = _make_interaction()
-        self.bot.api.register_server.side_effect = APIError("server already registered")
+        self.bot.api.get_server.return_value = {"id": "888", "name": "Test Server"}
         self.bot.api.find_club_in_channel.return_value = None
         self.bot.api.get_member_by_discord_id.return_value = {"id": 99, "name": "Test User"}
         self.bot.api.create_club.return_value = {"success": True}
         await self.commands["setup"]["func"](interaction, club_name="Reader Club")
-        # should continue to club creation despite the error
+        self.bot.api.register_server.assert_not_called()
         self.bot.api.create_club.assert_called_once()
 
     async def test_setup_channel_collision(self):
@@ -167,6 +169,7 @@ class TestSetupCommand(unittest.IsolatedAsyncioTestCase):
     async def test_setup_register_fails(self):
         interaction = _make_interaction()
         self.bot.api.find_club_in_channel.return_value = None
+        self.bot.api.get_server.side_effect = ResourceNotFoundError("server not found")
         self.bot.api.register_server.side_effect = APIError("connection refused")
         await self.commands["setup"]["func"](interaction, club_name="Test Club")
         self.bot.api.create_club.assert_not_called()
@@ -175,6 +178,15 @@ class TestSetupCommand(unittest.IsolatedAsyncioTestCase):
             self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+
+    async def test_setup_server_lookup_fails(self):
+        interaction = _make_interaction()
+        self.bot.api.find_club_in_channel.return_value = None
+        self.bot.api.get_server.side_effect = APIError("lookup failed")
+        await self.commands["setup"]["func"](interaction, club_name="My Book Club")
+        self.bot.api.register_server.assert_not_called()
+        self.bot.api.create_club.assert_not_called()
+        self.assertIn("We couldn't register this server.", interaction.followup.send.call_args.args[0])
 
     async def test_setup_create_club_api_error(self):
         interaction = _make_interaction()
@@ -212,11 +224,13 @@ class TestLinkClubCommand(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="111")
         self.bot.api.get_club_by_uuid.return_value = self._make_club()
         self.bot.api.get_member_by_discord_id.return_value = self._make_caller(role="owner")
+        self.bot.api.get_server.side_effect = ResourceNotFoundError("server not found")
         self.bot.api.register_server.return_value = {"success": True}
         self.bot.api.update_club.return_value = {"success": True}
 
         await self.commands["link_club"]["func"](interaction, club_id=self.club_id)
 
+        self.bot.api.register_server.assert_called_once_with("888", "Test Server")
         self.bot.api.update_club.assert_called_once()
         call_args = self.bot.api.update_club.call_args[0]
         self.assertEqual(call_args[0], self.club_id)
@@ -286,23 +300,24 @@ class TestLinkClubCommand(unittest.IsolatedAsyncioTestCase):
 
         self.bot.api.update_club.assert_not_called()
 
-    async def test_link_club_register_server_idempotent(self):
-        """register_server raising a duplicate error should not abort the flow."""
+    async def test_link_club_server_already_registered(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.get_club_by_uuid.return_value = self._make_club()
         self.bot.api.get_member_by_discord_id.return_value = self._make_caller(role="owner")
-        self.bot.api.register_server.side_effect = APIError("409 already exists")
+        self.bot.api.get_server.return_value = {"id": "888", "name": "Test Server"}
         self.bot.api.update_club.return_value = {"success": True}
 
         await self.commands["link_club"]["func"](interaction, club_id=self.club_id)
 
+        self.bot.api.register_server.assert_not_called()
         self.bot.api.update_club.assert_called_once()
 
     async def test_link_club_register_server_hard_fail(self):
-        """A non-duplicate register_server error should abort."""
+        """A failed registration should abort."""
         interaction = _make_interaction(user_id="111")
         self.bot.api.get_club_by_uuid.return_value = self._make_club()
         self.bot.api.get_member_by_discord_id.return_value = self._make_caller(role="owner")
+        self.bot.api.get_server.side_effect = ResourceNotFoundError("server not found")
         self.bot.api.register_server.side_effect = APIError("connection refused")
 
         await self.commands["link_club"]["func"](interaction, club_id=self.club_id)
@@ -337,6 +352,7 @@ class TestServerCommands(unittest.IsolatedAsyncioTestCase):
 
     async def test_server_register_success(self):
         interaction = _make_interaction()
+        self.bot.api.get_server.side_effect = ResourceNotFoundError("server not found")
         self.bot.api.register_server.return_value = {"success": True}
         await self.commands["server_register"]["func"](interaction)
         self.bot.api.register_server.assert_called_once_with("888", "Test Server")
@@ -344,8 +360,16 @@ class TestServerCommands(unittest.IsolatedAsyncioTestCase):
         interaction.followup.send.assert_called_once()
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
+    async def test_server_register_already_registered(self):
+        interaction = _make_interaction()
+        self.bot.api.get_server.return_value = {"id": "888", "name": "Test Server"}
+        await self.commands["server_register"]["func"](interaction)
+        self.bot.api.register_server.assert_not_called()
+        self.assertIn("Registered", interaction.followup.send.call_args.kwargs["embed"].title)
+
     async def test_server_register_api_error(self):
         interaction = _make_interaction()
+        self.bot.api.get_server.side_effect = ResourceNotFoundError("server not found")
         self.bot.api.register_server.side_effect = APIError("connection failed")
         await self.commands["server_register"]["func"](interaction)
         # Check for error in either positional or keyword arguments
