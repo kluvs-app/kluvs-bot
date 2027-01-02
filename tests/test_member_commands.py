@@ -78,7 +78,9 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         # Verify API was called correctly
         self.bot.api.find_club_in_channel.assert_called_once_with('789012', '123456')
         self.bot.api.get_member_by_discord_id.assert_called_once_with('111111')
-        self.bot.api.create_member.assert_called_once()
+        self.bot.api.create_member.assert_called_once_with(
+            {'name': 'Test User', 'discord_id': '111111', 'clubs': ['club-1']}
+        )
 
         # Verify response was sent
         interaction.followup.send.assert_called_once()
@@ -86,6 +88,17 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         self.assertIn('embed', call_args.kwargs)
         embed = call_args.kwargs['embed']
         self.assertIn('Welcome to the Club', embed.title)
+
+    async def test_join_command_member_of_another_club(self):
+        """Joining adds the club and leaves the rest of the member's profile alone"""
+        self.bot.api.find_club_in_channel = MagicMock(return_value={'id': 'club-1', 'name': 'Test Book Club'})
+        self.bot.api.get_member_by_discord_id = MagicMock(return_value={'id': 7, 'clubs': [{'id': 'club-2'}]})
+        interaction = AsyncMock()
+
+        await self.commands['join']['func'](interaction)
+
+        self.bot.api.update_member.assert_called_once_with(7, {'add_to_club': 'club-1'})
+        self.bot.api.create_member.assert_not_called()
 
     async def test_join_command_no_club_found(self):
         """Test the join command when no club is found in channel"""

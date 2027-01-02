@@ -197,6 +197,8 @@ def _make_interaction(is_server_owner=True):
 
 NO_CLUB = {"GET /club": None}
 NO_MEMBER = {"GET /member": None}
+NO_SESSION = {"GET /club": {**CLUB, "active_session": None}}
+ADDED_TO_CLUB = {"PUT /member": {"success": True, "member_id": 1, "club_id": "club-1"}}
 
 # Command, arguments, replies that differ from REPLIES, and the last call it should make
 CASES = [
@@ -210,12 +212,12 @@ CASES = [
     ("club_delete", {}, {}, "DELETE /club"),
     ("link_club", {"club_id": "club-1"}, {"GET /club": {**CLUB, "discord_channel": None}}, "PUT /club"),
     ("member_add", {"member": _make_user(333)}, NO_MEMBER, "POST /member"),
-    ("member_add", {"member": _make_user(333)}, {"GET /member": _member("club-2")}, "PUT /member"),
+    ("member_add", {"member": _make_user(333)}, {"GET /member": _member("club-2"), **ADDED_TO_CLUB}, "PUT /member"),
     ("member_remove", {"member": _make_user(333)}, {"GET /member": _member("club-1", role="member")}, "PUT /member"),
     ("member_role", {"member": _make_user(333), "role": "admin"}, {}, "PUT /member"),
-    ("session_create", {"book": "kluvs:42", "due_date": "2026-06-30"}, {}, "POST /session"),
-    ("session_create", {"book": "hardcover:7", "due_date": "2026-06-30"}, {}, "POST /session"),
-    ("session_create", {"book": "google:gid-1", "due_date": "2026-06-30"}, {}, "POST /session"),
+    ("session_create", {"book": "kluvs:42", "due_date": "2026-06-30"}, NO_SESSION, "POST /session"),
+    ("session_create", {"book": "hardcover:7", "due_date": "2026-06-30"}, NO_SESSION, "POST /session"),
+    ("session_create", {"book": "google:gid-1", "due_date": "2026-06-30"}, NO_SESSION, "POST /session"),
     ("session_update", {"due_date": "2026-07-30"}, {}, "PUT /session"),
     ("session_update", {"book": "kluvs:43"}, {}, "POST /session"),
     ("session_delete", {}, {}, "DELETE /session"),
@@ -225,7 +227,7 @@ CASES = [
     ("discussion_delete", {"discussion_id": "disc-1"}, {}, "DELETE /discussion"),
     ("discussion_sync", {}, {}, "GET /session"),
     ("join", {}, NO_MEMBER, "POST /member"),
-    ("join", {}, {"GET /member": _member("club-2")}, "PUT /member"),
+    ("join", {}, {"GET /member": _member("club-2"), **ADDED_TO_CLUB}, "PUT /member"),
     ("leave", {}, {"GET /member": _member("club-1", role="member")}, "PUT /member"),
     ("session", {}, {}, "GET /club"),
     ("book", {}, {}, "GET /club"),
