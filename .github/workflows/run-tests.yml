@@ -41,14 +41,14 @@ jobs:
         CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   integration:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     # Its main branch is what's in production
     - name: Check out kluvs-backend
-      uses: actions/checkout@v3
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: kluvs-app/kluvs-backend
         path: kluvs-backend
@@ -56,15 +56,15 @@ jobs:
         token: ${{ secrets.BACKEND_READ_TOKEN }}
 
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: '3.9'
+        python-version-file: '.python-version'
 
     - name: Install dependencies
       run: make install
 
     - name: Set up the Supabase CLI
-      uses: supabase/setup-cli@v1
+      uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
       with:
         # Same version as kluvs-backend's test.yml
         version: 3.2.0
