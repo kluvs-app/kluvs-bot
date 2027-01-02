@@ -1,6 +1,7 @@
 """
 Admin commands (version, server, club, member, session management)
 """
+import logging
 import re
 import uuid
 from datetime import datetime, timedelta
@@ -10,8 +11,12 @@ from discord import app_commands
 
 from utils.embeds import create_embed
 from utils.datetime_helpers import to_discord_timestamp, format_human_readable, parse_scheduled_at
-from api.bookclub_api import APIError, ResourceNotFoundError
+from utils.errors import handle_command_error
+from utils.monitoring import report_error
+from api.bookclub_api import APIError, NoClubInChannelError, ResourceNotFoundError
 from version import __version__
+
+logger = logging.getLogger("book_club_bot")
 
 # Marker embedded in Discord event descriptions so discussion_sync can match them.
 _DISC_ID_RE = re.compile(r"discussion_id:(\S+)")
@@ -40,7 +45,9 @@ async def discussion_autocomplete(interaction: discord.Interaction, current: str
             if not current or current.lower() in label.lower():
                 choices.append(app_commands.Choice(name=label[:100], value=d["id"]))
         return choices[:25]
-    except Exception:
+    except Exception as e:
+        logger.exception("Discussion autocomplete failed. No suggestions shown.")
+        report_error(e, command="discussion_autocomplete")
         return []
 
 
@@ -49,9 +56,10 @@ async def book_autocomplete(interaction: discord.Interaction, current: str) -> l
         return []
     try:
         books = await interaction.client.api.search_books(current)
-        print(f"[AUTOCOMPLETE] query={current!r} → {len(books)} results")
+        logger.info("Book autocomplete finished. [query=%r results=%d]", current, len(books))
     except Exception as e:
-        print(f"[AUTOCOMPLETE] search_books failed: {type(e).__name__}: {e}")
+        logger.exception("Book autocomplete failed. No suggestions shown. [query=%r]", current)
+        report_error(e, command="book_autocomplete")
         return []
 
     choices = []
@@ -100,10 +108,19 @@ def setup_admin_commands(bot):
             return True
         if not club_data:
             return False
-        for member in club_data.get("members", []):
-            if str(member.get("discord_id")) == str(interaction.user.id):
-                return member.get("role") in ("admin", "owner")
-        return False
+        # The club's own member list has no Discord IDs, so look the user up
+        member = bot.api.get_member_by_discord_id(str(interaction.user.id)) or {}
+        return any(
+            club["id"] == club_data["id"] and club.get("role") in ("admin", "owner")
+            for club in member.get("clubs", [])
+        )
+
+    def _ensure_server_registered(guild: discord.Guild):
+        """Registers the server unless it already is. Registering it twice is an API error."""
+        try:
+            bot.api.get_server(str(guild.id))
+        except ResourceNotFoundError:
+            bot.api.register_server(str(guild.id), guild.name)
 
     async def _confirm(interaction: discord.Interaction, prompt: str):
         """Shows confirm/cancel buttons; returns True if confirmed."""
@@ -157,8 +174,7 @@ def setup_admin_commands(bot):
             await send_ephemeral(interaction, f"❌ That book couldn't be found, so {outcome}. Please pick another one.")
             return None
         except APIError as e:
-            print(f"[ERROR] import_book failed for {match[0]}: {e}")
-            await send_ephemeral(interaction, f"❌ That book couldn't be added right now, so {outcome}. Please try again shortly.")
+            await handle_command_error(interaction, e, f"add that book, so {outcome}")
             return None
         return detail["book"]["id"]
 
@@ -281,49 +297,34 @@ def setup_admin_commands(bot):
         await interaction.response.defer(ephemeral=False)
 
         try:
-            bot.api.register_server(guild_id, interaction.guild.name)
+            _ensure_server_registered(interaction.guild)
         except APIError as e:
-            if "already" in str(e).lower() or "duplicate" in str(e).lower():
-                pass  # Server already registered — continue to club creation
-            else:
-                embed = create_embed(
-                    title="❌ Setup Failed",
-                    description=f"Failed to register server: {e}",
-                    color_key="error"
-                )
-                await send_ephemeral(interaction,embed=embed)
-                return
+            await handle_command_error(interaction, e, "register this server")
+            return
 
         try:
             existing = bot.api.get_member_by_discord_id(str(interaction.user.id))
             if existing:
-                caller = {"id": existing["id"], "name": existing["name"]}
+                owner_id = existing["id"]
             else:
                 created = bot.api.create_member({
                     "name": interaction.user.display_name,
                     "discord_id": str(interaction.user.id),
                     "handle": interaction.user.name,
-                    "avatar_url": str(interaction.user.display_avatar.url),
                 })
-                member_data = created.get("member", created)
-                caller = {"id": member_data["id"], "name": member_data["name"]}
+                owner_id = created.get("member", created)["id"]
 
             bot.api.create_club(
                 {
                     "name": club_name,
                     "discord_channel": channel_id,
                     "founded_date": datetime.now().strftime("%Y-%m-%d"),
-                    "members": [caller],
+                    "owner_member_id": owner_id,
                 },
                 guild_id
             )
         except APIError as e:
-            embed = create_embed(
-                title="❌ Setup Failed",
-                description=f"Failed to create club: {e}",
-                color_key="error"
-            )
-            await send_ephemeral(interaction,embed=embed)
+            await handle_command_error(interaction, e, "create the club")
             return
 
         embed = create_embed(
@@ -369,7 +370,7 @@ def setup_admin_commands(bot):
         """Registers the Discord server."""
         await interaction.response.defer(ephemeral=True)
         try:
-            bot.api.register_server(str(interaction.guild_id), interaction.guild.name)
+            _ensure_server_registered(interaction.guild)
             embed = create_embed(
                 title="✅ Server Registered",
                 description=f"**{interaction.guild.name}** has been registered.",
@@ -377,7 +378,7 @@ def setup_admin_commands(bot):
             )
             await send_ephemeral(interaction,embed=embed)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to register server: {e}")
+            await handle_command_error(interaction, e, "register this server")
 
     @bot.tree.command(name="server_update", description="Update this server's registered name")
     @app_commands.default_permissions(manage_guild=True)
@@ -395,7 +396,7 @@ def setup_admin_commands(bot):
             )
             await send_ephemeral(interaction,embed=embed)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to update server: {e}")
+            await handle_command_error(interaction, e, "update this server")
 
     @bot.tree.command(name="server_delete", description="Delete this server's registration and all data")
     @app_commands.default_permissions(manage_guild=True)
@@ -438,7 +439,7 @@ def setup_admin_commands(bot):
                 )
                 await send_ephemeral(interaction,embed=embed)
             else:
-                await send_ephemeral(interaction,f"❌ Failed to delete server: {e}")
+                await handle_command_error(interaction, e, "delete this server")
 
     # ── Club commands (club admin+) ───────────────────────────────────────────
 
@@ -475,23 +476,21 @@ def setup_admin_commands(bot):
         try:
             existing = bot.api.get_member_by_discord_id(str(interaction.user.id))
             if existing:
-                caller = {"id": existing["id"], "name": existing["name"]}
+                owner_id = existing["id"]
             else:
                 created = bot.api.create_member({
                     "name": interaction.user.display_name,
                     "discord_id": str(interaction.user.id),
                     "handle": interaction.user.name,
-                    "avatar_url": str(interaction.user.display_avatar.url),
                 })
-                member_data = created.get("member", created)
-                caller = {"id": member_data["id"], "name": member_data["name"]}
+                owner_id = created.get("member", created)["id"]
 
             bot.api.create_club(
                 {
                     "name": name,
                     "discord_channel": channel_id,
                     "founded_date": datetime.now().strftime("%Y-%m-%d"),
-                    "members": [caller],
+                    "owner_member_id": owner_id,
                 },
                 guild_id
             )
@@ -502,7 +501,7 @@ def setup_admin_commands(bot):
             )
             await send_ephemeral(interaction,embed=embed)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to create club: {e}")
+            await handle_command_error(interaction, e, "create the club")
 
     @bot.tree.command(name="club_update", description="Update the club name or discord channel")
     @app_commands.default_permissions(manage_guild=True)
@@ -554,7 +553,7 @@ def setup_admin_commands(bot):
             )
             await send_ephemeral(interaction,embed=embed)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to update club: {e}")
+            await handle_command_error(interaction, e, "update the club")
 
     @bot.tree.command(name="club_delete", description="Delete the book club in a channel")
     @app_commands.default_permissions(manage_guild=True)
@@ -602,7 +601,7 @@ def setup_admin_commands(bot):
             )
             await send_ephemeral(interaction,embed=embed)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to delete club: {e}")
+            await handle_command_error(interaction, e, "delete the club")
 
     # ── Link club command (manage_guild permission + Kluvs club admin) ───────
 
@@ -619,7 +618,7 @@ def setup_admin_commands(bot):
             await send_ephemeral(interaction, "❌ Club not found. Check the UUID and try again.")
             return
         except APIError as e:
-            await send_ephemeral(interaction, f"❌ Failed to fetch club: {e}")
+            await handle_command_error(interaction, e, "look up the club")
             return
 
         if club_data.get("discord_channel"):
@@ -643,12 +642,10 @@ def setup_admin_commands(bot):
             return
 
         try:
-            bot.api.register_server(str(interaction.guild.id), interaction.guild.name)
+            _ensure_server_registered(interaction.guild)
         except APIError as e:
-            err = str(e).lower()
-            if not any(k in err for k in ("already", "duplicate", "409")):
-                await send_ephemeral(interaction, f"❌ Failed to register server: {e}")
-                return
+            await handle_command_error(interaction, e, "register this server")
+            return
 
         try:
             bot.api.update_club(
@@ -657,7 +654,7 @@ def setup_admin_commands(bot):
                 str(interaction.guild.id)
             )
         except APIError as e:
-            await send_ephemeral(interaction, f"❌ Failed to link club: {e}")
+            await handle_command_error(interaction, e, "link the club")
             return
 
         club_name = club_data.get("name", club_id)
@@ -707,7 +704,6 @@ def setup_admin_commands(bot):
                     "name": member.display_name,
                     "discord_id": str(member.id),
                     "handle": member.name,
-                    "avatar_url": str(member.display_avatar.url),
                     "clubs": [club_data["id"]]
                 })
             embed = create_embed(
@@ -717,7 +713,7 @@ def setup_admin_commands(bot):
             )
             await send_ephemeral(interaction,embed=embed)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to add member: {e}")
+            await handle_command_error(interaction, e, "add that member")
 
     @bot.tree.command(name="member_remove", description="Remove a member from a book club")
     @app_commands.default_permissions(manage_guild=True)
@@ -757,7 +753,7 @@ def setup_admin_commands(bot):
                 await send_ephemeral(interaction,f"❌ **{member.display_name}** is not in this club.")
                 return
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to look up member: {e}")
+            await handle_command_error(interaction, e, "look up that member")
             return
 
         confirmed = await _confirm(
@@ -782,7 +778,7 @@ def setup_admin_commands(bot):
             )
             await send_ephemeral(interaction,embed=embed)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to remove member: {e}")
+            await handle_command_error(interaction, e, "remove that member")
 
     @bot.tree.command(name="member_role", description="Update a member's role in a club")
     @app_commands.default_permissions(manage_guild=True)
@@ -831,7 +827,7 @@ def setup_admin_commands(bot):
             )
             await send_ephemeral(interaction,embed=embed)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to update role: {e}")
+            await handle_command_error(interaction, e, "update that role")
 
     # ── Session commands (club admin+) ────────────────────────────────────────
 
@@ -855,7 +851,7 @@ def setup_admin_commands(bot):
 
         club_data = bot.api.find_club_in_channel(channel_id, guild_id)
         if not club_data:
-            raise ResourceNotFoundError(f"No book club found in channel {channel_id}")
+            raise NoClubInChannelError(f"No book club found in channel {channel_id}")
 
         if not _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
@@ -888,7 +884,6 @@ def setup_admin_commands(bot):
             "due_date": due_date,
         }
 
-        print(f"[DEBUG] Sending session_data to backend: {session_data}")
         bot.api.create_session(session_data)
 
         embed = create_embed(
@@ -897,7 +892,7 @@ def setup_admin_commands(bot):
             color_key="success"
         )
         await send_ephemeral(interaction,embed=embed)
-        print(f"[SUCCESS] Created session: [Server: {guild_id}, Club: {club_data['id']}, Book: {book_id}]")
+        logger.info("Session created. [guild=%s club=%s book=%s]", guild_id, club_data["id"], book_id)
 
     @bot.tree.command(name="session_update", description="Update the active reading session")
     @app_commands.default_permissions(manage_guild=True)
@@ -978,7 +973,7 @@ def setup_admin_commands(bot):
                 try:
                     bot.api.create_session(session_data)
                 except APIError as e:
-                    await send_ephemeral(interaction, f"❌ Failed to update session: {e}")
+                    await handle_command_error(interaction, e, "update the session")
                     return
                 embed = create_embed(
                     title="✅ Session Updated",
@@ -1001,7 +996,7 @@ def setup_admin_commands(bot):
             )
             await send_ephemeral(interaction,embed=embed)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to update session: {e}")
+            await handle_command_error(interaction, e, "update the session")
 
     @bot.tree.command(name="session_delete", description="Delete the active reading session")
     @app_commands.default_permissions(manage_guild=True)
@@ -1050,7 +1045,7 @@ def setup_admin_commands(bot):
             )
             await send_ephemeral(interaction,embed=embed)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to delete session: {e}")
+            await handle_command_error(interaction, e, "delete the session")
 
     @bot.tree.command(name="session_finish", description="Finish the active reading session and credit all participating members")
     @app_commands.default_permissions(manage_guild=True)
@@ -1068,7 +1063,7 @@ def setup_admin_commands(bot):
         try:
             club_data = bot.api.find_club_in_channel(channel_id, guild_id)
         except APIError as e:
-            await send_ephemeral(interaction, f"❌ Failed to look up club: {e}")
+            await handle_command_error(interaction, e, "look up the club")
             return
         if not _can_manage_clubs(interaction, club_data):
             await send_ephemeral(interaction,
@@ -1113,7 +1108,7 @@ def setup_admin_commands(bot):
             if "already finished" in err.lower():
                 await send_ephemeral(interaction, "❌ This session is already finished.")
             else:
-                await send_ephemeral(interaction, f"❌ Failed to finish session: {e}")
+                await handle_command_error(interaction, e, "finish the session")
 
     # ── Discussion commands (club admin+) ─────────────────────────────────────
 
@@ -1187,7 +1182,7 @@ def setup_admin_commands(bot):
         try:
             created_discussion = bot.api.create_discussion({"session_id": session_id, **new_discussion})
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to add discussion: {e}")
+            await handle_command_error(interaction, e, "add the discussion")
             return
 
         disc_id = created_discussion.get("id")
@@ -1214,7 +1209,9 @@ def setup_admin_commands(bot):
         except discord.Forbidden:
             event_warning = "\n⚠️ Discussion saved, but couldn't create a Discord event — the bot is missing **Manage Events** permission."
         except discord.HTTPException as e:
-            event_warning = f"\n⚠️ Discussion saved, but Discord event creation failed: {e}"
+            logger.exception("Discord event creation failed. The discussion has no event. [guild=%s discussion=%s]", guild_id, disc_id)
+            report_error(e, command="discussion_add", guild_id=guild_id)
+            event_warning = "\n⚠️ Discussion saved, but Discord couldn't create the event. Try `/discussion_sync` in a few minutes."
 
         description = f"Added **{title}** on {date} at {time} ({resolved_location})"
         embed = create_embed(
@@ -1292,7 +1289,7 @@ def setup_admin_commands(bot):
         try:
             session = bot.api.get_session(session_id)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to retrieve session: {e}")
+            await handle_command_error(interaction, e, "load the session")
             return
 
         discussions = session.get("discussions", [])
@@ -1330,7 +1327,7 @@ def setup_admin_commands(bot):
             )
             await send_ephemeral(interaction,embed=embed)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to update discussion: {e}")
+            await handle_command_error(interaction, e, "update the discussion")
 
     @bot.tree.command(name="discussion_delete", description="Delete a discussion from the active session")
     @app_commands.default_permissions(manage_guild=True)
@@ -1385,7 +1382,7 @@ def setup_admin_commands(bot):
             )
             await send_ephemeral(interaction,embed=embed)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to delete discussion: {e}")
+            await handle_command_error(interaction, e, "delete the discussion")
 
     @bot.tree.command(name="discussion_sync", description="Create Discord events for any discussions that don't have one")
     @app_commands.default_permissions(manage_guild=True)
@@ -1427,7 +1424,7 @@ def setup_admin_commands(bot):
         try:
             session = bot.api.get_session(session_id)
         except APIError as e:
-            await send_ephemeral(interaction,f"❌ Failed to retrieve session: {e}")
+            await handle_command_error(interaction, e, "load the session")
             return
 
         discussions = session.get("discussions", [])
@@ -1484,8 +1481,12 @@ def setup_admin_commands(bot):
                     description=event_description,
                 )
                 created.append(disc_title)
-            except (discord.Forbidden, discord.HTTPException) as e:
-                failed.append(f"{disc_title} ({e})")
+            except discord.Forbidden:
+                failed.append(f"{disc_title} (the bot is missing **Manage Events** permission)")
+            except discord.HTTPException as e:
+                logger.exception("Discord event creation failed. The discussion has no event. [guild=%s discussion=%s]", guild_id, disc_id)
+                report_error(e, command="discussion_sync", guild_id=guild_id)
+                failed.append(f"{disc_title} (Discord couldn't create the event)")
 
         lines = []
         if created:

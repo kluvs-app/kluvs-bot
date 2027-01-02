@@ -133,7 +133,6 @@ def setup_general_commands(bot):
 
         embed.set_footer(text=f"Happy reading! 📚")
         await interaction.response.send_message(embed=embed)
-        print("Sent help command response.")
 
     @bot.tree.command(name="usage", description="Show all available commands")
     async def usage_command(interaction: discord.Interaction):
@@ -168,7 +167,6 @@ def setup_general_commands(bot):
 
         embed.set_footer(text="Use / to access all commands")
         await interaction.response.send_message(embed=embed)
-        print("Sent usage command response.")
 
     @bot.tree.command(name="support", description="Get support for Kluvs")
     async def support_command(interaction: discord.Interaction):

@@ -99,11 +99,11 @@ class TestMessageHandler(unittest.IsolatedAsyncioTestCase):
                 message.add_reaction.assert_called_once_with("📚")
 
     async def test_on_message_with_together_keyword(self):
-        """Test message handler responds to 'together' keyword"""
+        """Test message handler responds to 'together' keyword in any case"""
         # Create a message with the 'together' keyword
         message = MagicMock()
         message.author = MagicMock(id=777)
-        message.content = "We should read together next week."
+        message.content = "We should read TOGETHER next week."
         message.mentions = []
         message.channel = AsyncMock()
         message.add_reaction = AsyncMock()
@@ -194,7 +194,8 @@ class TestMessageHandler(unittest.IsolatedAsyncioTestCase):
             on_member_join = self.handlers['on_member_join']
             await on_member_join(member)
 
-            # Verify the welcome message was sent
+            # Verify the welcome message was sent to the club's channel
+            self.bot.get_channel.assert_called_once_with(123456)
             channel.send.assert_called_once()
             args, kwargs = channel.send.call_args
             self.assertIn('embed', kwargs)
@@ -220,6 +221,21 @@ class TestMessageHandler(unittest.IsolatedAsyncioTestCase):
         # Should not crash
         on_member_join = self.handlers['on_member_join']
         await on_member_join(member)
+
+    async def test_on_member_join_club_lookup_fails(self):
+        """Test a failed club lookup is logged and reported, without a welcome message"""
+        member = MagicMock()
+        member.guild.id = 111111
+        error = RuntimeError("lookup failed")
+        self.bot.api.get_server_clubs.side_effect = error
+
+        with patch("events.message_handler.report_error") as mock_report, \
+                self.assertLogs("book_club_bot", level="ERROR") as logs:
+            await self.handlers["on_member_join"](member)
+
+        self.assertIn("Club lookup failed", logs.output[0])
+        mock_report.assert_called_once_with(error, event="on_member_join", guild_id=111111)
+        self.bot.get_channel.assert_not_called()
 
     async def test_on_guild_join_sends_welcome_to_system_channel(self):
         """Welcome embed is posted to guild.system_channel when available."""

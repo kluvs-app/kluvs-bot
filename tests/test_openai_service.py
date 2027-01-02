@@ -253,6 +253,26 @@ class TestOpenAIService(unittest.TestCase):
         # API called 3 times (1 initial + 2 retries)
         self.assertEqual(self.mock_openai_client.chat.completions.create.call_count, 3)
 
+    @patch('time.sleep')
+    def test_create_chat_completion_gives_up_after_retries(self, mock_sleep):
+        """Test connection and API errors return None once retries run out"""
+        cases = [
+            (TestAPIConnectionError("Connection lost"), "OpenAI connection failed. No retries left."),
+            (TestAPIError("Bad request"), "OpenAI request failed. No retries left."),
+        ]
+        create = self.mock_openai_client.chat.completions.create
+        for error, expected_log in cases:
+            with self.subTest(error=type(error).__name__):
+                create.reset_mock()
+                create.side_effect = error
+                with self.assertLogs("book_club_bot", level="ERROR") as logs:
+                    response = self.openai_service.create_chat_completion(
+                        [{"role": "user", "content": "Test"}], max_retries=1
+                    )
+                self.assertIsNone(response)
+                self.assertEqual(create.call_count, 2)
+                self.assertIn(expected_log, logs.output[0])
+
     @patch('builtins.print')
     def test_create_chat_completion_with_custom_retry_params(self, mock_print):
         """Test that custom retry parameters are accepted"""

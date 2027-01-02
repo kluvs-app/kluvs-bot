@@ -1,8 +1,13 @@
+import logging
 import openai
 import os
 import time
 from typing import Optional, List, Dict, Any
 from openai import OpenAIError, APIError, RateLimitError, APIConnectionError
+
+from utils.monitoring import report_error
+
+logger = logging.getLogger("book_club_bot")
 
 class OpenAIService:
     """
@@ -72,34 +77,32 @@ class OpenAIService:
 
             except RateLimitError as e:
                 if retries == max_retries:
-                    print(f"Rate limit exceeded. Error: {str(e)}")
+                    logger.error("OpenAI rate limit exceeded. No retries left. %s", e)
                     return None
                 wait_time = retry_delay * (2 ** retries)  # Exponential backoff
-                print(f"Rate limit reached. Waiting {wait_time} seconds...")
+                logger.warning("OpenAI rate limit reached. Retrying in %s seconds.", wait_time)
                 time.sleep(wait_time)
 
             except APIConnectionError as e:
                 if retries == max_retries:
-                    print(f"Connection error: {str(e)}")
+                    logger.error("OpenAI connection failed. No retries left. %s", e)
                     return None
-                print(f"Connection error, retrying... ({retries + 1}/{max_retries})")
+                logger.warning("OpenAI connection failed. Retrying (%d/%d).", retries + 1, max_retries)
                 time.sleep(retry_delay)
 
             except APIError as e:
                 if retries == max_retries:
-                    print(f"API error: {str(e)}")
+                    logger.error("OpenAI request failed. No retries left. %s", e)
                     return None
-                print(f"API error, retrying... ({retries + 1}/{max_retries})")
+                logger.warning("OpenAI request failed. Retrying (%d/%d).", retries + 1, max_retries)
                 time.sleep(retry_delay)
 
             except OpenAIError as e:
                 # Unrecoverable error
-                print(f"OpenAI API error: {str(e)}")
                 raise Exception(f"Unrecoverable error when calling OpenAI API: {str(e)}")
 
-            except Exception as e:
+            except Exception:
                 # Unexpected error
-                print(f"Unexpected error: {str(e)}")
                 raise
 
             retries += 1
@@ -120,23 +123,22 @@ class OpenAIService:
         Returns:
             str: The response from OpenAI or a user-friendly error message
         """
-        print(f"Fetching OpenAI response for prompt: {prompt}")
         try:
             messages = [
                 {"role": "user", "content": f"{prompt}"}
             ]
             response = self.create_chat_completion(messages)
             if response:
-                print("GPT-3.5 Response:", response)
                 return response
             else:
-                print("Failed to get response after all retries")
                 return "I couldn't generate a response at this time. Please try again later."
         except ValueError as e:
-            print(f"Configuration error: {str(e)}")
+            logger.exception("OpenAI request was invalid. A fallback message was shown.")
+            report_error(e, service="openai")
             return "I'm having trouble accessing my AI services right now."
         except Exception as e:
-            print(f"An unexpected error occurred: {str(e)}")
+            logger.exception("OpenAI request failed. A fallback message was shown.")
+            report_error(e, service="openai")
             return "I encountered an error while processing your request."
 
 
