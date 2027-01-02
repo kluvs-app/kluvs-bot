@@ -122,6 +122,41 @@ class TestVersionCommand(unittest.IsolatedAsyncioTestCase):
         self.assertIn(f"v{__version__}", embed.title)
 
 
+class TestConfirmation(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.bot, self.commands = _make_bot()
+
+    async def _press(self, label, user_id="111"):
+        """Runs /session_delete as user 111, then presses a button on its prompt."""
+        press = _make_interaction(user_id=user_id)
+
+        async def press_button(view):
+            button = next(item for item in view.children if item.label == label)
+            await button.callback(press)
+
+        self.bot.api.find_club_in_channel.return_value = _club_with_admin("111")
+        with patch.object(discord.ui.View, "wait", press_button):
+            await self.commands["session_delete"]["func"](_make_interaction(user_id="111"))
+        return press
+
+    async def test_confirm(self):
+        press = await self._press("Confirm")
+        self.bot.api.delete_session.assert_called_once_with("sess-1")
+        press.response.edit_message.assert_awaited_once()
+
+    async def test_cancel(self):
+        press = await self._press("Cancel")
+        self.bot.api.delete_session.assert_not_called()
+        press.response.edit_message.assert_awaited_once()
+
+    async def test_only_the_person_who_ran_the_command_can_answer(self):
+        for label in ("Confirm", "Cancel"):
+            with self.subTest(button=label):
+                press = await self._press(label, user_id="222")
+                self.assertIn("can't use this button", press.response.send_message.call_args.args[0])
+        self.bot.api.delete_session.assert_not_called()
+
+
 class TestSetupCommand(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.bot, self.commands = _make_bot()
@@ -867,6 +902,15 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
             42, {"club_roles": {"club-1": "admin"}}
         )
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+
+    async def test_member_role_not_on_kluvs(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.get_member_by_discord_id.return_value = None
+        member = MagicMock(id=222, display_name="Alice")
+        await self.commands["member_role"]["func"](interaction, member=member, role="admin")
+        self.assertIn("isn't on Kluvs yet", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_member.assert_not_called()
 
     async def test_member_role_no_club(self):
         interaction = _make_interaction(user_id="111")
