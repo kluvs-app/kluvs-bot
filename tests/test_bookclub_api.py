@@ -841,117 +841,72 @@ class TestBookClubAPI(unittest.TestCase):
     # Book endpoint tests
     @patch('requests.get')
     def test_search_books_success(self, mock_get):
-        """Test search_books with valid query."""
+        """Test search_books returns the results of the first page."""
+        results = [{
+            "source": "hardcover",
+            "book_id": None,
+            "hardcover_book_id": 312460,
+            "google_volume_id": None,
+            "title": "Dune",
+            "subtitle": None,
+            "authors": ["Frank Herbert"],
+            "release_year": 1965,
+            "pages": 658,
+            "cover_url": None
+        }]
         mock_response = Mock()
-        mock_response.json.return_value = {
-            "success": True,
-            "books": [
-                {
-                    "external_google_id": "abc123",
-                    "title": "Dune",
-                    "author": "Frank Herbert",
-                    "year": 1965
-                },
-                {
-                    "external_google_id": "def456",
-                    "title": "Foundation",
-                    "author": "Isaac Asimov",
-                    "year": 1951
-                }
-            ],
-            "total": 2
-        }
+        mock_response.json.return_value = {"results": results, "next_cursor": "abc"}
         mock_response.raise_for_status = Mock()
         mock_get.return_value = mock_response
 
-        result = self.api._search_books_sync("dune")
+        result = self.api._search_books_sync(" dune ")
 
-        self.assertEqual(len(result), 2)
-        self.assertEqual(result[0]["title"], "Dune")
-        self.assertEqual(result[0]["external_google_id"], "abc123")
+        self.assertEqual(result, results)
         mock_get.assert_called_once_with(
-            "http://test-url.supabase.co/functions/v1/book",
+            "http://test-url.supabase.co/functions/v1/book-search",
             headers=self.api.headers,
-            params={"q": "dune"}
+            params={"q": "dune", "limit": 25}
         )
 
-    def test_search_books_min_query_length(self):
+    @patch('requests.get')
+    def test_search_books_min_query_length(self, mock_get):
         """Test search_books returns empty list for short query."""
-        result = self.api._search_books_sync("a")
-        self.assertEqual(result, [])
+        self.assertEqual(self.api._search_books_sync("a"), [])
+        self.assertEqual(self.api._search_books_sync(" a "), [])
+        mock_get.assert_not_called()
 
     @patch('requests.post')
-    def test_register_book_success(self, mock_post):
-        """Test register_book creates a new book."""
+    def test_import_book_hardcover(self, mock_post):
+        """Test import_book sends only the Hardcover ID."""
         mock_response = Mock()
-        mock_response.json.return_value = {
-            "success": True,
-            "message": "Book registered successfully",
-            "book": {
-                "id": 42,
-                "title": "Dune",
-                "author": "Frank Herbert",
-                "external_google_id": "abc123",
-                "year": 1965
-            },
-            "created": True
-        }
+        mock_response.json.return_value = {"book": {"id": 42, "title": "Dune"}}
         mock_response.raise_for_status = Mock()
         mock_post.return_value = mock_response
 
-        result = self.api._register_book_sync("Dune", "Frank Herbert", "abc123")
+        result = self.api._import_book_sync(hardcover_book_id=312460)
 
-        self.assertEqual(result["id"], 42)
-        self.assertEqual(result["title"], "Dune")
+        self.assertEqual(result["book"]["id"], 42)
         mock_post.assert_called_once_with(
-            "http://test-url.supabase.co/functions/v1/book",
+            "http://test-url.supabase.co/functions/v1/book-import",
             headers=self.api.headers,
-            json={"title": "Dune", "author": "Frank Herbert", "external_google_id": "abc123"}
+            json={"hardcover_book_id": 312460}
         )
 
     @patch('requests.post')
-    def test_register_book_idempotent(self, mock_post):
-        """Test register_book returns existing book if google_id exists."""
+    def test_import_book_google(self, mock_post):
+        """Test import_book sends only the Google volume ID."""
         mock_response = Mock()
-        mock_response.json.return_value = {
-            "success": True,
-            "message": "Book already registered",
-            "book": {
-                "id": 42,
-                "title": "Dune",
-                "author": "Frank Herbert",
-                "external_google_id": "abc123"
-            },
-            "created": False
-        }
+        mock_response.json.return_value = {"book": {"id": 43, "title": "Foundation"}}
         mock_response.raise_for_status = Mock()
         mock_post.return_value = mock_response
 
-        result = self.api._register_book_sync("Dune", "Frank Herbert", "abc123")
+        result = self.api._import_book_sync(google_volume_id="abc_12-3")
 
-        self.assertEqual(result["id"], 42)
-        self.assertFalse(result.get("created", False))
-
-    @patch('requests.post')
-    def test_register_book_no_google_id(self, mock_post):
-        """Test register_book without external_google_id."""
-        mock_response = Mock()
-        mock_response.json.return_value = {
-            "success": True,
-            "message": "Book registered successfully",
-            "book": {"id": 43, "title": "Foundation", "author": "Asimov"},
-            "created": True
-        }
-        mock_response.raise_for_status = Mock()
-        mock_post.return_value = mock_response
-
-        result = self.api._register_book_sync("Foundation", "Asimov")
-
-        self.assertEqual(result["id"], 43)
+        self.assertEqual(result["book"]["id"], 43)
         mock_post.assert_called_once_with(
-            "http://test-url.supabase.co/functions/v1/book",
+            "http://test-url.supabase.co/functions/v1/book-import",
             headers=self.api.headers,
-            json={"title": "Foundation", "author": "Asimov"}
+            json={"google_volume_id": "abc_12-3"}
         )
 
     # Error handling tests
@@ -1025,16 +980,18 @@ class TestBookClubAPI(unittest.TestCase):
         self.assertIn("Connection error", str(context.exception))
 
     @patch('requests.post')
-    def test_register_book_validation_error(self, mock_post):
-        """Test register_book with invalid data raises ValidationError."""
-        mock_response = Mock()
-        mock_response.status_code = 400
-        mock_response.text = "Title is required"
-        mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(response=mock_response)
-        mock_post.return_value = mock_response
+    def test_import_book_errors(self, mock_post):
+        """Test import_book raises the right exception for each failure."""
+        for status_code, expected in [(404, ResourceNotFoundError), (503, APIError)]:
+            with self.subTest(status_code=status_code):
+                mock_response = Mock()
+                mock_response.status_code = status_code
+                mock_response.text = "error"
+                mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(response=mock_response)
+                mock_post.return_value = mock_response
 
-        with self.assertRaises(ValidationError):
-            self.api._register_book_sync("", "Author")  # Empty title
+                with self.assertRaises(expected):
+                    self.api._import_book_sync(hardcover_book_id=1)
 
     @patch('requests.get')
     def test_search_books_connection_error(self, mock_get):
@@ -1114,58 +1071,15 @@ class TestBookClubAPI(unittest.TestCase):
         self.assertEqual(result[0]["title"], "Dune")
         mock_sync.assert_called_once_with("dune")
 
-    @patch.object(BookClubAPI, '_register_book_sync')
-    def test_register_book_async_with_optional_params(self, mock_sync):
-        """Test register_book async wrapper with optional parameters."""
-        mock_sync.return_value = {"id": 42, "title": "Dune", "edition": "First"}
+    @patch.object(BookClubAPI, '_import_book_sync')
+    def test_import_book_async(self, mock_sync):
+        """Test import_book async wrapper."""
+        mock_sync.return_value = {"book": {"id": 42}}
 
-        result = asyncio.run(self.api.register_book(
-            "Dune",
-            "Frank Herbert",
-            "abc123",
-            edition="First",
-            year=1965,
-            isbn="123-456",
-            page_count=688,
-            image_url="https://example.com/dune.jpg"
-        ))
+        result = asyncio.run(self.api.import_book(google_volume_id="abc123"))
 
-        self.assertEqual(result["title"], "Dune")
-        self.assertEqual(result["edition"], "First")
-        mock_sync.assert_called_once_with(
-            "Dune", "Frank Herbert", "abc123", "First", 1965, "123-456", 688, "https://example.com/dune.jpg"
-        )
-
-    @patch('requests.post')
-    def test_register_book_sync_with_optional_params(self, mock_post):
-        """Test _register_book_sync with optional parameters."""
-        mock_response = Mock()
-        mock_response.json.return_value = {
-            "book": {"id": 42, "title": "Foundation", "year": 1951}
-        }
-        mock_response.raise_for_status = Mock()
-        mock_post.return_value = mock_response
-
-        result = self.api._register_book_sync(
-            "Foundation",
-            "Isaac Asimov",
-            "xyz789",
-            edition="Original",
-            year=1951,
-            isbn="978-0-553",
-            page_count=255,
-            image_url="https://example.com/foundation.jpg"
-        )
-
-        self.assertEqual(result["title"], "Foundation")
-        self.assertEqual(result["year"], 1951)
-        mock_post.assert_called_once()
-        call_args = mock_post.call_args[1]['json']
-        self.assertEqual(call_args['edition'], "Original")
-        self.assertEqual(call_args['year'], 1951)
-        self.assertEqual(call_args['isbn'], "978-0-553")
-        self.assertEqual(call_args['page_count'], 255)
-        self.assertEqual(call_args['image_url'], "https://example.com/foundation.jpg")
+        self.assertEqual(result["book"]["id"], 42)
+        mock_sync.assert_called_once_with(None, "abc123")
 
     @patch('requests.post')
     def test_create_discussion(self, mock_post):

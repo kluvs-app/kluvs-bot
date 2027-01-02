@@ -3,6 +3,7 @@ Admin commands (version, server, club, member, session management)
 """
 import logging
 import re
+import uuid
 from datetime import datetime, timedelta
 from typing import Literal
 import discord
@@ -19,6 +20,10 @@ logger = logging.getLogger("book_club_bot")
 
 # Marker embedded in Discord event descriptions so discussion_sync can match them.
 _DISC_ID_RE = re.compile(r"discussion_id:(\S+)")
+
+# Value of a book autocomplete choice: the ID's type, then the ID.
+_BOOK_CHOICE_RE = re.compile(r"(kluvs|hardcover):([0-9]+)|(google):([\w-]+)", re.ASCII)
+_INVALID_BOOK = "❌ Invalid book selection. Please use the autocomplete dropdown."
 
 
 async def discussion_autocomplete(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
@@ -59,19 +64,18 @@ async def book_autocomplete(interaction: discord.Interaction, current: str) -> l
 
     choices = []
     for book in books:
-        gid = book.get("external_google_id", "")
-        title = book.get("title", "Unknown")
-        author = book.get("author") or ""
+        title = book["title"]
+        authors = ", ".join(book["authors"])
 
         # Display name shown to the user (max 100 chars)
-        display = f"{title} — {author}" if author else title
+        display = f"{title} — {authors}" if authors else title
 
-        # Value carries registration data: "{gid}|{title}|{author}", max 100 chars.
-        # Budget: 100 - len(gid) - 2 pipes. Author capped at 30; title fills the rest.
-        budget = 100 - len(gid) - 2
-        author_part = author[:min(len(author), 30)] if author else ""
-        title_part = title[:max(1, budget - len(author_part))]
-        value = f"{gid}|{title_part}|{author_part}"
+        if book["book_id"] is not None:
+            value = f"kluvs:{book['book_id']}"
+        elif book["hardcover_book_id"] is not None:
+            value = f"hardcover:{book['hardcover_book_id']}"
+        else:
+            value = f"google:{book['google_volume_id']}"
 
         choices.append(app_commands.Choice(name=display[:100], value=value))
 
@@ -151,6 +155,28 @@ def setup_admin_commands(bot):
         await send_ephemeral(interaction,prompt, view=view)
         await view.wait()
         return view.confirmed
+
+    async def _get_book_id(interaction: discord.Interaction, match: re.Match, outcome: str):
+        """
+        Returns the Kluvs ID of a book choice, importing the book if needed.
+        If that fails, sends an error ending in `outcome` and returns None.
+        """
+        id_type = match[1] or match[3]
+        source_id = match[2] or match[4]
+        if id_type == "kluvs":
+            return int(source_id)
+        try:
+            if id_type == "hardcover":
+                detail = await bot.api.import_book(hardcover_book_id=int(source_id))
+            else:
+                detail = await bot.api.import_book(google_volume_id=source_id)
+        except ResourceNotFoundError:
+            await send_ephemeral(interaction, f"❌ That book couldn't be found, so {outcome}. Please pick another one.")
+            return None
+        except APIError as e:
+            await handle_command_error(interaction, e, f"add that book, so {outcome}")
+            return None
+        return detail["book"]["id"]
 
     # ── Version ──────────────────────────────────────────────────────────────
 
@@ -813,7 +839,7 @@ def setup_admin_commands(bot):
     @app_commands.guild_only()
     @app_commands.autocomplete(book=book_autocomplete)
     @app_commands.describe(
-        book="Search and select a book from the library",
+        book="Search and select a book",
         due_date="Reading deadline (YYYY-MM-DD, e.g. 2026-06-01)"
     )
     async def session_create_command(
@@ -847,39 +873,17 @@ def setup_admin_commands(bot):
             )
             return
 
-        # Value from autocomplete is "{external_google_id}|{title}|{author}"
-        parts = book.split("|", 2)
-        if len(parts) != 3 or not parts[1] or not parts[2]:
-            await send_ephemeral(interaction,"❌ Invalid book selection. Please use the autocomplete dropdown.")
+        match = _BOOK_CHOICE_RE.fullmatch(book)
+        if not match:
+            await send_ephemeral(interaction, _INVALID_BOOK)
             return
-        gid, title, author = parts
-
-        # Fetch full book details (including edition, year, isbn, etc) from Google Books
-        full_book_data = None
-        try:
-            search_results = await bot.api.search_books(title)
-            for result in search_results:
-                if result.get("external_google_id") == gid:
-                    full_book_data = result
-                    break
-        except Exception:
-            logger.warning("Book details lookup failed. Registering the book without them.", exc_info=True)
-
-        # Register (or retrieve) the book in the local DB with enrichment data
-        register_kwargs = {"external_google_id": gid}
-        if full_book_data:
-            register_kwargs.update({
-                "edition": full_book_data.get("edition"),
-                "year": full_book_data.get("year"),
-                "isbn": full_book_data.get("isbn"),
-                "page_count": full_book_data.get("page_count"),
-                "image_url": full_book_data.get("image_url"),
-            })
-        registered = await bot.api.register_book(title, author, **register_kwargs)
+        book_id = await _get_book_id(interaction, match, "no session was created")
+        if book_id is None:
+            return
 
         session_data = {
             "club_id": club_data["id"],
-            "book_id": registered["id"],
+            "book_id": book_id,
             "due_date": due_date,
         }
 
@@ -891,22 +895,21 @@ def setup_admin_commands(bot):
             color_key="success"
         )
         await send_ephemeral(interaction,embed=embed)
-        logger.info("Session created. [guild=%s club=%s book=%s]", guild_id, club_data["id"], registered["id"])
+        logger.info("Session created. [guild=%s club=%s book=%s]", guild_id, club_data["id"], book_id)
 
     @bot.tree.command(name="session_update", description="Update the active reading session")
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.guild_only()
+    @app_commands.autocomplete(book=book_autocomplete)
     @app_commands.describe(
         due_date="The new due date (YYYY-MM-DD format)",
-        book_title="The new book title",
-        book_author="The new book author",
+        book="Search and select a new book (replaces the session)",
         channel="The channel containing the club (defaults to current channel)"
     )
     async def session_update(
         interaction: discord.Interaction,
         due_date: str = None,
-        book_title: str = None,
-        book_author: str = None,
+        book: str = None,
         channel: discord.TextChannel = None
     ):
         """Updates the active session."""
@@ -926,22 +929,69 @@ def setup_admin_commands(bot):
             await send_ephemeral(interaction,"❌ No active session found in that channel.")
             return
 
-        session_id = club_data["active_session"]["id"]
-        update = {}
-        if due_date and due_date.strip():
-            update["due_date"] = due_date.strip()
-        if book_title and book_author and book_title.strip() and book_author.strip():
-            update["book"] = {
-                "title": book_title.strip(),
-                "author": book_author.strip()
-            }
-        if not update:
-            await send_ephemeral(interaction,
-                "❌ Provide at least a due date or both book title and author."
-            )
+        active_session = club_data["active_session"]
+        session_id = active_session["id"]
+        due_date = due_date.strip() if due_date else None
+        if not due_date and not book:
+            await send_ephemeral(interaction, "❌ Provide at least a due date or a book.")
             return
+
+        if book:
+            match = _BOOK_CHOICE_RE.fullmatch(book)
+            if not match:
+                await send_ephemeral(interaction, _INVALID_BOOK)
+                return
+            current_book = active_session["book"]
+            if book != f"kluvs:{current_book['id']}":
+                confirmed = await _confirm(
+                    interaction,
+                    f"⚠️ Changing the book replaces the current session for **{current_book['title']}** and "
+                    "permanently deletes its discussions and history. Members marked as reading carry over. "
+                    "Click **Confirm** to proceed or **Cancel** to abort."
+                )
+                if not confirmed:
+                    embed = create_embed(
+                        title="❌ Action Cancelled",
+                        description="No changes were made.",
+                        color_key="error"
+                    )
+                    await send_ephemeral(interaction, embed=embed)
+                    return
+                book_id = await _get_book_id(interaction, match, "the session wasn't changed")
+                if book_id is None:
+                    return
+            else:
+                book_id = current_book["id"]
+
+            if book_id != current_book["id"]:
+                session_data = {
+                    "id": str(uuid.uuid4()),
+                    "club_id": club_data["id"],
+                    "book_id": book_id,
+                    "replaces_session_id": session_id,
+                }
+                new_due_date = due_date or active_session.get("due_date")
+                if new_due_date:
+                    session_data["due_date"] = new_due_date
+                try:
+                    bot.api.create_session(session_data)
+                except APIError as e:
+                    await handle_command_error(interaction, e, "update the session")
+                    return
+                embed = create_embed(
+                    title="✅ Session Updated",
+                    description="The session now has a new book.",
+                    color_key="success"
+                )
+                await send_ephemeral(interaction, embed=embed)
+                return
+
+            if not due_date:
+                await send_ephemeral(interaction, "❌ That's already the current book. No changes were made.")
+                return
+
         try:
-            bot.api.update_session(session_id, update)
+            bot.api.update_session(session_id, {"due_date": due_date})
             embed = create_embed(
                 title="✅ Session Updated",
                 description="Session details updated successfully.",

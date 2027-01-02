@@ -13,7 +13,7 @@ import requests
 from discord.ext import commands
 
 from api.bookclub_api import BookClubAPI
-from cogs.admin_commands import setup_admin_commands
+from cogs.admin_commands import book_autocomplete, setup_admin_commands
 from cogs.member_commands import setup_member_commands
 from cogs.session_commands import setup_session_commands
 
@@ -93,6 +93,14 @@ MEMBER_BASE = {
 }
 SERVER = {"id": "888", "name": "Test Server"}
 OK = {"success": True, "message": "Done"}
+SEARCH_RESULT = {
+    "source": "hardcover", "book_id": None, "hardcover_book_id": 7, "google_volume_id": None, "title": "Dune",
+    "subtitle": None, "authors": ["Frank Herbert"], "release_year": 1965, "pages": None, "cover_url": None,
+}
+BOOK_DETAIL = {
+    "book": BOOK, "authors": [], "genres": [], "default_edition": None,
+    "default_editions": {"physical": None, "audio": None, "ebook": None}, "editions_count": 0, "hardcover_url": None,
+}
 
 
 def _member(*club_ids, role="owner"):
@@ -116,8 +124,8 @@ REPLIES = {
     "POST /session": {**OK, "session": SESSION},
     "PUT /session": {**OK, "members_credited": 1},
     "DELETE /session": OK,
-    "GET /book": {"success": True, "books": [BOOK], "total": 1, "offset": 0, "limit": 20},
-    "POST /book": {**OK, "book": BOOK, "created": True},
+    "GET /book-search": {"results": [SEARCH_RESULT], "next_cursor": None},
+    "POST /book-import": BOOK_DETAIL,
     "POST /discussion": DISCUSSION,
     "PUT /discussion": DISCUSSION,
     "DELETE /discussion": None,
@@ -205,9 +213,11 @@ CASES = [
     ("member_add", {"member": _make_user(333)}, {"GET /member": _member("club-2")}, "PUT /member"),
     ("member_remove", {"member": _make_user(333)}, {"GET /member": _member("club-1", role="member")}, "PUT /member"),
     ("member_role", {"member": _make_user(333), "role": "admin"}, {}, "PUT /member"),
-    ("session_create", {"book": "gid-1|Dune|Frank Herbert", "due_date": "2026-06-30"}, {}, "POST /session"),
-    ("session_update", {"due_date": "2026-07-30", "book_title": "Emma", "book_author": "Jane Austen"}, {},
-     "PUT /session"),
+    ("session_create", {"book": "kluvs:42", "due_date": "2026-06-30"}, {}, "POST /session"),
+    ("session_create", {"book": "hardcover:7", "due_date": "2026-06-30"}, {}, "POST /session"),
+    ("session_create", {"book": "google:gid-1", "due_date": "2026-06-30"}, {}, "POST /session"),
+    ("session_update", {"due_date": "2026-07-30"}, {}, "PUT /session"),
+    ("session_update", {"book": "kluvs:43"}, {}, "POST /session"),
     ("session_delete", {}, {}, "DELETE /session"),
     ("session_finish", {}, {}, "PUT /session"),
     ("discussion_add", {"title": "Part 2", "date": "2026-06-15", "time": "18:00"}, {}, "POST /discussion"),
@@ -251,6 +261,15 @@ class TestAPIContract(unittest.IsolatedAsyncioTestCase):
                 api = await self._run(name, arguments, replies)
                 self.assertEqual(api.problems, [])
                 self.assertEqual(api.calls[-1], last_call)
+
+    async def test_book_search_follows_the_spec(self):
+        api = FakeAPI({})
+        interaction = _make_interaction()
+        interaction.client = self.bot
+        with patch("requests.api.request", api.request):
+            choices = await book_autocomplete(interaction, "dune")
+        self.assertEqual(api.problems, [])
+        self.assertEqual([(c.name, c.value) for c in choices], [("Dune — Frank Herbert", "hardcover:7")])
 
     async def test_club_admin_without_server_permissions(self):
         """A club admin is recognized from what the API returns"""

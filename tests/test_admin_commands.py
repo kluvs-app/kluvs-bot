@@ -77,7 +77,7 @@ def _club_with_admin(user_id, club_id="club-1", session_id="sess-1"):
         "name": "Test Club",
         "discord_channel": "999",
         "members": [{"discord_id": str(user_id), "role": "admin"}],
-        "active_session": {"id": session_id, "book": {"title": "Dune", "author": "Herbert"}},
+        "active_session": {"id": session_id, "book": {"id": 7, "title": "Dune", "author": "Herbert"}},
     }
 
 
@@ -941,33 +941,36 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
 
+def _search_result(title="Dune", authors=("Frank Herbert",), book_id=None, hardcover_book_id=None, google_volume_id=None):
+    return {
+        "title": title,
+        "authors": list(authors),
+        "book_id": book_id,
+        "hardcover_book_id": hardcover_book_id,
+        "google_volume_id": google_volume_id,
+    }
+
+
 class TestBookAutocomplete(unittest.IsolatedAsyncioTestCase):
     async def test_book_autocomplete_success(self):
-        """Test autocomplete returns formatted choices"""
+        """Test autocomplete returns a choice for each ID type"""
         interaction = AsyncMock()
         interaction.client = MagicMock()
         interaction.client.api = AsyncMock()
         interaction.client.api.search_books.return_value = [
-            {
-                "external_google_id": "abc123",
-                "title": "Dune",
-                "author": "Frank Herbert"
-            },
-            {
-                "external_google_id": "def456",
-                "title": "Foundation",
-                "author": "Isaac Asimov"
-            }
+            _search_result(book_id=42, hardcover_book_id=312460),
+            _search_result("Foundation", ["Isaac Asimov"], hardcover_book_id=7),
+            _search_result("Good Omens", ["Terry Pratchett", "Neil Gaiman"], google_volume_id="abc_12-3"),
         ]
 
         from cogs.admin_commands import book_autocomplete
         choices = await book_autocomplete(interaction, "dun")
 
-        self.assertEqual(len(choices), 2)
-        self.assertEqual(choices[0].name, "Dune — Frank Herbert")
-        self.assertEqual(choices[0].value, "abc123|Dune|Frank Herbert")
-        self.assertEqual(choices[1].name, "Foundation — Isaac Asimov")
-        self.assertEqual(choices[1].value, "def456|Foundation|Isaac Asimov")
+        self.assertEqual([(c.name, c.value) for c in choices], [
+            ("Dune — Frank Herbert", "kluvs:42"),
+            ("Foundation — Isaac Asimov", "hardcover:7"),
+            ("Good Omens — Terry Pratchett, Neil Gaiman", "google:abc_12-3"),
+        ])
 
     async def test_book_autocomplete_min_query_length(self):
         """Test autocomplete requires at least 2 characters"""
@@ -999,7 +1002,7 @@ class TestBookAutocomplete(unittest.IsolatedAsyncioTestCase):
         interaction.client = MagicMock()
         interaction.client.api = AsyncMock()
         # Return 30 books
-        books = [{"external_google_id": f"id{i}", "title": f"Book {i}", "author": f"Author {i}"} for i in range(30)]
+        books = [_search_result(f"Book {i}", hardcover_book_id=i + 1) for i in range(30)]
         interaction.client.api.search_books.return_value = books
 
         from cogs.admin_commands import book_autocomplete
@@ -1007,25 +1010,21 @@ class TestBookAutocomplete(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(choices), 25)
 
-    async def test_book_autocomplete_value_truncation(self):
-        """Test autocomplete value is truncated if needed for Discord's 100-char limit"""
+    async def test_book_autocomplete_name_truncation(self):
+        """Test autocomplete name is truncated to Discord's 100-char limit"""
         interaction = AsyncMock()
         interaction.client = MagicMock()
         interaction.client.api = AsyncMock()
-        # Long title and author that would exceed 100 chars
         interaction.client.api.search_books.return_value = [
-            {
-                "external_google_id": "short_id",
-                "title": "A" * 80,  # Very long title
-                "author": "B" * 40  # Long author
-            }
+            _search_result("A" * 80, ["B" * 40], hardcover_book_id=7)
         ]
 
         from cogs.admin_commands import book_autocomplete
         choices = await book_autocomplete(interaction, "test")
 
         self.assertEqual(len(choices), 1)
-        self.assertLessEqual(len(choices[0].value), 100)
+        self.assertEqual(len(choices[0].name), 100)
+        self.assertEqual(choices[0].value, "hardcover:7")
 
 
 class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
@@ -1034,32 +1033,57 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         self.club = _club_with_admin("111")
 
     async def test_session_create_success(self):
-        interaction = _make_interaction(user_id="111")
-        self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.search_books = AsyncMock(return_value=[{"external_google_id": "gid-123", "title": "Dune", "author": "Frank Herbert"}])
-        self.bot.api.register_book = AsyncMock(return_value={"id": 42, "title": "Dune", "author": "Frank Herbert"})
-        self.bot.api.create_session.return_value = {"success": True}
-        await self.commands["session_create"]["func"](
-            interaction,
-            book="gid-123|Dune|Frank Herbert",
-            due_date="2026-06-15"
-        )
-        # Check that register_book was called with the right positional args and external_google_id
-        call_args = self.bot.api.register_book.call_args
-        self.assertEqual(call_args[0], ("Dune", "Frank Herbert"))  # positional args
-        self.assertEqual(call_args[1]["external_google_id"], "gid-123")
-        self.bot.api.create_session.assert_called_once_with({
-            "club_id": "club-1",
-            "book_id": 42,
-            "due_date": "2026-06-15",
-        })
+        cases = [
+            ("kluvs:42", None),
+            ("hardcover:312460", {"hardcover_book_id": 312460}),
+            ("google:abc_12-3", {"google_volume_id": "abc_12-3"}),
+        ]
+        for book, import_args in cases:
+            with self.subTest(book=book):
+                interaction = _make_interaction(user_id="111")
+                self.bot.api.find_club_in_channel.return_value = self.club
+                self.bot.api.import_book = AsyncMock(return_value={"book": {"id": 42}})
+                self.bot.api.create_session.reset_mock()
+                self.bot.api.create_session.return_value = {"success": True}
+                await self.commands["session_create"]["func"](
+                    interaction,
+                    book=book,
+                    due_date="2026-06-15"
+                )
+                if import_args is None:
+                    self.bot.api.import_book.assert_not_called()
+                else:
+                    self.bot.api.import_book.assert_awaited_once_with(**import_args)
+                self.bot.api.create_session.assert_called_once_with({
+                    "club_id": "club-1",
+                    "book_id": 42,
+                    "due_date": "2026-06-15",
+                })
+
+    async def test_session_create_import_fails(self):
+        cases = [
+            (ResourceNotFoundError("not found"), "couldn't be found"),
+            (APIError("unavailable"), "We couldn't add that book, so no session was created."),
+        ]
+        for error, message in cases:
+            with self.subTest(message=message):
+                interaction = _make_interaction(user_id="111")
+                self.bot.api.find_club_in_channel.return_value = self.club
+                self.bot.api.import_book = AsyncMock(side_effect=error)
+                await self.commands["session_create"]["func"](
+                    interaction,
+                    book="hardcover:312460",
+                    due_date="2026-06-15"
+                )
+                self.assertIn(message, interaction.followup.send.call_args.args[0])
+                self.bot.api.create_session.assert_not_called()
 
     async def test_session_create_permission_denied(self):
         interaction = _make_interaction(user_id="999", is_owner=False)
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["session_create"]["func"](
             interaction,
-            book="gid-123|Dune|Herbert",
+            book="kluvs:42",
             due_date="2026-06-15"
         )
         # Check for error in either positional or keyword arguments
@@ -1075,7 +1099,7 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(APIError):
             await self.commands["session_create"]["func"](
                 interaction,
-                book="gid-123|Dune|Herbert",
+                book="kluvs:42",
                 due_date="2026-06-15"
             )
         self.bot.api.create_session.assert_not_called()
@@ -1083,52 +1107,38 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
     async def test_session_create_api_error(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.search_books = AsyncMock(return_value=[{"external_google_id": "gid-123", "title": "Dune", "author": "Frank Herbert"}])
-        self.bot.api.register_book = AsyncMock(return_value={"id": 42, "title": "Dune", "author": "Frank Herbert"})
         self.bot.api.create_session.side_effect = APIError("failed")
         with self.assertRaises(APIError):
             await self.commands["session_create"]["func"](
                 interaction,
-                book="gid-123|Dune|Frank Herbert",
+                book="kluvs:42",
                 due_date="2026-06-15"
             )
-
-    async def test_session_create_without_book_details(self):
-        """A failed details lookup doesn't stop the session from being created"""
-        interaction = _make_interaction(user_id="111")
-        self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.search_books = AsyncMock(side_effect=APIError("search failed"))
-        self.bot.api.register_book = AsyncMock(return_value={"id": 42})
-        with self.assertLogs("book_club_bot", level="WARNING") as logs:
-            await self.commands["session_create"]["func"](
-                interaction,
-                book="gid-123|Dune|Frank Herbert",
-                due_date="2026-06-15"
-            )
-        self.assertIn("Book details lookup failed", logs.output[0])
-        self.bot.api.register_book.assert_awaited_once_with("Dune", "Frank Herbert", external_google_id="gid-123")
-        self.bot.api.create_session.assert_called_once()
 
     async def test_session_create_invalid_date_format(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["session_create"]["func"](
             interaction,
-            book="gid-123|Dune|Frank Herbert",
+            book="kluvs:42",
             due_date="2026/06/15"  # Wrong format
         )
         self.assertIn("❌ Due date must be in **YYYY-MM-DD** format", interaction.followup.send.call_args.args[0])
         self.bot.api.create_session.assert_not_called()
 
     async def test_session_create_invalid_book_format(self):
-        interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
-        await self.commands["session_create"]["func"](
-            interaction,
-            book="invalid",  # Missing pipes
-            due_date="2026-06-15"
-        )
-        self.assertIn("❌ Invalid book selection", interaction.followup.send.call_args.args[0])
+        self.bot.api.import_book = AsyncMock()
+        for book in ["Dune", "kluvs:", "kluvs:abc", "hardcover:12x", "google:", "google:a b", "other:1"]:
+            with self.subTest(book=book):
+                interaction = _make_interaction(user_id="111")
+                await self.commands["session_create"]["func"](
+                    interaction,
+                    book=book,
+                    due_date="2026-06-15"
+                )
+                self.assertIn("❌ Invalid book selection", interaction.followup.send.call_args.args[0])
+        self.bot.api.import_book.assert_not_called()
         self.bot.api.create_session.assert_not_called()
 
     async def test_session_update_due_date(self):
@@ -1138,16 +1148,69 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["session_update"]["func"](interaction, due_date="2026-06-01")
         self.bot.api.update_session.assert_called_once_with("sess-1", {"due_date": "2026-06-01"})
 
-    async def test_session_update_book_fields(self):
+    async def _change_book(self, book, wait=None, **kwargs):
+        """Runs /session_update with a book on a session that has a due date."""
         interaction = _make_interaction(user_id="111")
-        self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.update_session.return_value = {"success": True}
-        await self.commands["session_update"]["func"](
-            interaction, book_title="Foundation", book_author="Asimov"
-        )
-        self.bot.api.update_session.assert_called_once_with(
-            "sess-1", {"book": {"title": "Foundation", "author": "Asimov"}}
-        )
+        club = _club_with_admin("111")
+        club["active_session"]["due_date"] = "2026-06-15"
+        self.bot.api.find_club_in_channel.return_value = club
+        with patch.object(discord.ui.View, "wait", wait or _auto_confirm()):
+            await self.commands["session_update"]["func"](interaction, book=book, **kwargs)
+        return interaction
+
+    async def test_session_update_book(self):
+        """Changing the book replaces the session, importing the book if needed."""
+        cases = [
+            ("kluvs:42", {}, "2026-06-15"),
+            ("hardcover:312460", {}, "2026-06-15"),
+            ("google:abc_12-3", {"due_date": "2026-07-01"}, "2026-07-01"),
+        ]
+        for book, kwargs, due_date in cases:
+            with self.subTest(book=book):
+                self.bot.api.import_book = AsyncMock(return_value={"book": {"id": 42}})
+                self.bot.api.create_session.reset_mock()
+                await self._change_book(book, **kwargs)
+                session_data = dict(self.bot.api.create_session.call_args.args[0])
+                self.assertNotIn(session_data.pop("id"), (None, "", "sess-1"))
+                self.assertEqual(session_data, {
+                    "club_id": "club-1",
+                    "book_id": 42,
+                    "replaces_session_id": "sess-1",
+                    "due_date": due_date,
+                })
+                self.assertEqual(self.bot.api.import_book.await_count, 0 if book == "kluvs:42" else 1)
+        self.bot.api.update_session.assert_not_called()
+
+    async def test_session_update_book_cancelled(self):
+        self.bot.api.import_book = AsyncMock()
+        await self._change_book("hardcover:312460", wait=_no_confirm())
+        self.bot.api.import_book.assert_not_called()
+        self.bot.api.create_session.assert_not_called()
+
+    async def test_session_update_same_book(self):
+        """Picking the current book never replaces the session."""
+        self.bot.api.import_book = AsyncMock(return_value={"book": {"id": 7}})
+        for book in ["kluvs:7", "hardcover:312460"]:
+            with self.subTest(book=book):
+                interaction = await self._change_book(book)
+                self.assertIn("already the current book", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_session.assert_not_called()
+
+        await self._change_book("kluvs:7", due_date="2026-07-01")
+        self.bot.api.update_session.assert_called_once_with("sess-1", {"due_date": "2026-07-01"})
+        self.bot.api.create_session.assert_not_called()
+
+    async def test_session_update_book_errors(self):
+        self.bot.api.import_book = AsyncMock(side_effect=APIError("unavailable"))
+        interaction = await self._change_book("hardcover:312460")
+        self.assertIn("the session wasn't changed", interaction.followup.send.call_args.args[0])
+        interaction = await self._change_book("Dune")
+        self.assertIn("❌ Invalid book selection", interaction.followup.send.call_args.args[0])
+        self.bot.api.create_session.assert_not_called()
+
+        self.bot.api.create_session.side_effect = APIError("replace failed")
+        interaction = await self._change_book("kluvs:42")
+        self.assertIn("We couldn't update the session.", interaction.followup.send.call_args.args[0])
 
     async def test_session_update_no_args(self):
         interaction = _make_interaction(user_id="111")
@@ -1401,36 +1464,13 @@ class TestAdminHelpCommand(unittest.IsolatedAsyncioTestCase):
 class TestBookAutocompleteAdvanced(unittest.IsolatedAsyncioTestCase):
     """Additional tests for book autocomplete edge cases."""
 
-    async def test_book_autocomplete_empty_title(self):
-        """Test autocomplete handles missing title gracefully."""
-        interaction = AsyncMock()
-        interaction.client = MagicMock()
-        interaction.client.api = AsyncMock()
-        interaction.client.api.search_books.return_value = [
-            {
-                "external_google_id": "abc123",
-                "title": "",  # Empty title
-                "author": "Frank Herbert"
-            }
-        ]
-
-        from cogs.admin_commands import book_autocomplete
-        choices = await book_autocomplete(interaction, "dune")
-
-        self.assertEqual(len(choices), 1)
-        self.assertEqual(choices[0].name, " — Frank Herbert")
-
     async def test_book_autocomplete_missing_author(self):
-        """Test autocomplete handles missing author."""
+        """Test autocomplete shows only the title when there are no authors"""
         interaction = AsyncMock()
         interaction.client = MagicMock()
         interaction.client.api = AsyncMock()
         interaction.client.api.search_books.return_value = [
-            {
-                "external_google_id": "abc123",
-                "title": "Unknown Book",
-                "author": ""  # Empty author
-            }
+            _search_result("Unknown Book", [], hardcover_book_id=7)
         ]
 
         from cogs.admin_commands import book_autocomplete
@@ -1438,25 +1478,6 @@ class TestBookAutocompleteAdvanced(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(choices), 1)
         self.assertEqual(choices[0].name, "Unknown Book")
-
-    async def test_book_autocomplete_none_values(self):
-        """Test autocomplete handles None values."""
-        interaction = AsyncMock()
-        interaction.client = MagicMock()
-        interaction.client.api = AsyncMock()
-        interaction.client.api.search_books.return_value = [
-            {
-                "external_google_id": "abc123",
-                "title": "Book",
-                "author": None  # None author
-            }
-        ]
-
-        from cogs.admin_commands import book_autocomplete
-        choices = await book_autocomplete(interaction, "book")
-
-        self.assertEqual(len(choices), 1)
-        self.assertEqual(choices[0].name, "Book")
 
 
 class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
