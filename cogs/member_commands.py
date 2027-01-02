@@ -25,7 +25,7 @@ def setup_member_commands(bot):
         """Join the book club linked to the current channel."""
         if not interaction.guild_id:
             await interaction.response.send_message(
-                "❌ This command can only be used in a Discord server, not in DMs.",
+                "This command only works in a Discord server, not in DMs.",
                 ephemeral=True
             )
             return
@@ -41,7 +41,7 @@ def setup_member_commands(bot):
 
         if not club_data:
             await interaction.followup.send(
-                f"❌ No book club found in this channel. Please ask an admin to link a club here."
+                "There's no book club in this channel yet. An admin can create one with `/setup`."
             )
             return
 
@@ -52,7 +52,7 @@ def setup_member_commands(bot):
         existing_member = await asyncio.to_thread(bot.api.get_member_by_discord_id, discord_id)
         if existing_member and club_id in [club['id'] for club in existing_member.get('clubs', [])]:
             await interaction.followup.send(
-                f"ℹ️ You're already a member of **{club_name}**!"
+                f"You're already a member of **{club_name}**."
             )
             return
 
@@ -67,10 +67,10 @@ def setup_member_commands(bot):
             })
 
         embed = create_embed(
-            title="📚 Welcome to the Club!",
-            description=f"You've successfully joined **{club_name}**!",
+            title="Welcome to the club",
+            description=f"You're now a member of **{club_name}**.",
             color_key="success",
-            footer="Happy reading! 📖"
+            footer="Happy reading."
         )
         await interaction.followup.send(embed=embed)
         logger.info("Member joined. [user=%s club=%s]", discord_id, club_id)
@@ -81,7 +81,7 @@ def setup_member_commands(bot):
         """Leave the book club linked to the current channel."""
         if not interaction.guild_id:
             await interaction.response.send_message(
-                "❌ This command can only be used in a Discord server, not in DMs.",
+                "This command only works in a Discord server, not in DMs.",
                 ephemeral=True
             )
             return
@@ -97,7 +97,7 @@ def setup_member_commands(bot):
 
         if not club_data:
             await interaction.followup.send(
-                f"❌ No book club found in this channel. Please ask an admin to link a club here."
+                "There's no book club in this channel yet. An admin can create one with `/setup`."
             )
             return
 
@@ -109,7 +109,7 @@ def setup_member_commands(bot):
 
         if not member:
             await interaction.followup.send(
-                f"ℹ️ You're not a member of **{club_name}**."
+                f"You're not a member of **{club_name}**."
             )
             return
 
@@ -117,13 +117,13 @@ def setup_member_commands(bot):
         membership = next((club for club in member.get('clubs', []) if club['id'] == club_id), None)
         if not membership:
             await interaction.followup.send(
-                f"ℹ️ You're not a member of **{club_name}**."
+                f"You're not a member of **{club_name}**."
             )
             return
 
         if membership.get('role') == 'owner':
             await interaction.followup.send(
-                f"❌ You own **{club_name}**, so you can't leave it. "
+                f"You own **{club_name}**, so you can't leave it. "
                 "You can transfer ownership to another member in the Kluvs app first."
             )
             return
@@ -131,10 +131,10 @@ def setup_member_commands(bot):
         await asyncio.to_thread(bot.api.update_member, member['id'], {"remove_from_club": club_id})
 
         embed = create_embed(
-            title="👋 See You Later!",
+            title="See you later",
             description=f"You've left **{club_name}**.",
             color_key="info",
-            footer="We hope to see you again! 📖"
+            footer="You're welcome back anytime."
         )
         await interaction.followup.send(embed=embed)
         logger.info("Member left. [user=%s club=%s]", discord_id, club_id)

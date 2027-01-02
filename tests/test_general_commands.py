@@ -58,7 +58,7 @@ class TestGeneralCommands(unittest.IsolatedAsyncioTestCase):
         # Verify the embed was created with the right parameters
         mock_create_embed.assert_called_once()
         args, kwargs = mock_create_embed.call_args
-        self.assertEqual(kwargs['title'], "🦉 Kluvs Orientation")
+        self.assertEqual(kwargs['title'], "Getting started with Kluvs")
         self.assertIn("Welcome to Kluvs", kwargs['description'])
         self.assertEqual(kwargs['color_key'], "info")
         
@@ -86,7 +86,7 @@ class TestGeneralCommands(unittest.IsolatedAsyncioTestCase):
         # Verify the embed was created with the right parameters
         mock_create_embed.assert_called_once()
         args, kwargs = mock_create_embed.call_args
-        self.assertEqual(kwargs['title'], "📚 Kluvs Commands")
+        self.assertEqual(kwargs['title'], "Kluvs commands")
         self.assertIn("Here are all the commands", kwargs['description'])
         self.assertEqual(kwargs['color_key'], "info")
         
@@ -94,7 +94,7 @@ class TestGeneralCommands(unittest.IsolatedAsyncioTestCase):
         call_args_list = mock_embed.add_field.call_args_list
         field_names = [call[1]['name'] for call in call_args_list]
 
-        self.assertIn("📖 Reading Commands", field_names)
+        self.assertIn("Reading", field_names)
         
         # Verify the interaction response was sent
         interaction.response.send_message.assert_called_once_with(embed=mock_embed)
@@ -113,7 +113,7 @@ class TestGeneralCommands(unittest.IsolatedAsyncioTestCase):
 
         mock_create_embed.assert_called_once()
         _, kwargs = mock_create_embed.call_args
-        self.assertEqual(kwargs['title'], "🗳️ Vote for Kluvs")
+        self.assertEqual(kwargs['title'], "Vote for Kluvs")
         self.assertEqual(kwargs['color_key'], "royal")
 
         call_args = interaction.response.send_message.call_args
