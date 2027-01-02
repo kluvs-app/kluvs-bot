@@ -109,6 +109,13 @@ def setup_admin_commands(bot):
                 return member.get("role") in ("admin", "owner")
         return False
 
+    def _ensure_server_registered(guild: discord.Guild):
+        """Registers the server unless it already is. Registering it twice is an API error."""
+        try:
+            bot.api.get_server(str(guild.id))
+        except ResourceNotFoundError:
+            bot.api.register_server(str(guild.id), guild.name)
+
     async def _confirm(interaction: discord.Interaction, prompt: str):
         """Shows confirm/cancel buttons; returns True if confirmed."""
 
@@ -262,13 +269,10 @@ def setup_admin_commands(bot):
         await interaction.response.defer(ephemeral=False)
 
         try:
-            bot.api.register_server(guild_id, interaction.guild.name)
+            _ensure_server_registered(interaction.guild)
         except APIError as e:
-            if "already" in str(e).lower() or "duplicate" in str(e).lower():
-                pass  # Server already registered — continue to club creation
-            else:
-                await handle_command_error(interaction, e, "register this server")
-                return
+            await handle_command_error(interaction, e, "register this server")
+            return
 
         try:
             existing = bot.api.get_member_by_discord_id(str(interaction.user.id))
@@ -340,7 +344,7 @@ def setup_admin_commands(bot):
         """Registers the Discord server."""
         await interaction.response.defer(ephemeral=True)
         try:
-            bot.api.register_server(str(interaction.guild_id), interaction.guild.name)
+            _ensure_server_registered(interaction.guild)
             embed = create_embed(
                 title="✅ Server Registered",
                 description=f"**{interaction.guild.name}** has been registered.",
@@ -614,12 +618,10 @@ def setup_admin_commands(bot):
             return
 
         try:
-            bot.api.register_server(str(interaction.guild.id), interaction.guild.name)
+            _ensure_server_registered(interaction.guild)
         except APIError as e:
-            err = str(e).lower()
-            if not any(k in err for k in ("already", "duplicate", "409")):
-                await handle_command_error(interaction, e, "register this server")
-                return
+            await handle_command_error(interaction, e, "register this server")
+            return
 
         try:
             bot.api.update_club(
