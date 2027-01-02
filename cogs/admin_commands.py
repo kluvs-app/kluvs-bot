@@ -104,10 +104,12 @@ def setup_admin_commands(bot):
             return True
         if not club_data:
             return False
-        for member in club_data.get("members", []):
-            if str(member.get("discord_id")) == str(interaction.user.id):
-                return member.get("role") in ("admin", "owner")
-        return False
+        # The club's own member list has no Discord IDs, so look the user up
+        member = bot.api.get_member_by_discord_id(str(interaction.user.id)) or {}
+        return any(
+            club["id"] == club_data["id"] and club.get("role") in ("admin", "owner")
+            for club in member.get("clubs", [])
+        )
 
     async def _confirm(interaction: discord.Interaction, prompt: str):
         """Shows confirm/cancel buttons; returns True if confirmed."""
@@ -273,23 +275,21 @@ def setup_admin_commands(bot):
         try:
             existing = bot.api.get_member_by_discord_id(str(interaction.user.id))
             if existing:
-                caller = {"id": existing["id"], "name": existing["name"]}
+                owner_id = existing["id"]
             else:
                 created = bot.api.create_member({
                     "name": interaction.user.display_name,
                     "discord_id": str(interaction.user.id),
                     "handle": interaction.user.name,
-                    "avatar_url": str(interaction.user.display_avatar.url),
                 })
-                member_data = created.get("member", created)
-                caller = {"id": member_data["id"], "name": member_data["name"]}
+                owner_id = created.get("member", created)["id"]
 
             bot.api.create_club(
                 {
                     "name": club_name,
                     "discord_channel": channel_id,
                     "founded_date": datetime.now().strftime("%Y-%m-%d"),
-                    "members": [caller],
+                    "owner_member_id": owner_id,
                 },
                 guild_id
             )
@@ -446,23 +446,21 @@ def setup_admin_commands(bot):
         try:
             existing = bot.api.get_member_by_discord_id(str(interaction.user.id))
             if existing:
-                caller = {"id": existing["id"], "name": existing["name"]}
+                owner_id = existing["id"]
             else:
                 created = bot.api.create_member({
                     "name": interaction.user.display_name,
                     "discord_id": str(interaction.user.id),
                     "handle": interaction.user.name,
-                    "avatar_url": str(interaction.user.display_avatar.url),
                 })
-                member_data = created.get("member", created)
-                caller = {"id": member_data["id"], "name": member_data["name"]}
+                owner_id = created.get("member", created)["id"]
 
             bot.api.create_club(
                 {
                     "name": name,
                     "discord_channel": channel_id,
                     "founded_date": datetime.now().strftime("%Y-%m-%d"),
-                    "members": [caller],
+                    "owner_member_id": owner_id,
                 },
                 guild_id
             )
@@ -678,7 +676,6 @@ def setup_admin_commands(bot):
                     "name": member.display_name,
                     "discord_id": str(member.id),
                     "handle": member.name,
-                    "avatar_url": str(member.display_avatar.url),
                     "clubs": [club_data["id"]]
                 })
             embed = create_embed(
