@@ -91,13 +91,14 @@ make install
 
 **Create `.env` file:**
 ```
-ENV=dev
-TOKEN=your_discord_bot_token
-SUPABASE_URL=your_supabase_url
-SUPABASE_KEY=your_supabase_anon_key
-GOOGLE_BOOKS_API_KEY=your_google_books_api_key
+TEST_GUILD_ID=your_test_server_id
+DEV_TOKEN=your_discord_bot_token
+DEV_SUPABASE_URL=your_supabase_url
+DEV_SUPABASE_KEY=your_supabase_service_role_key
 SENTRY_DSN=your_sentry_dsn  # Optional: error reporting
 ```
+
+`make run` uses these `DEV_` settings. In production, set `TOKEN`, `SUPABASE_URL` and `SUPABASE_KEY` instead. The key must be the service role key: the API rejects the bot with any other. All the settings are listed in [CLAUDE.md](CLAUDE.md#settings).
 
 **Run:**
 ```bash
