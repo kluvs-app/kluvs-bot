@@ -1261,6 +1261,41 @@ class TestBookClubAPI(unittest.TestCase):
         with self.assertRaises(APIError):
             self.api.get_club("club-1", "guild-1")
 
+    def test_failed_requests_say_what_was_not_found(self):
+        """Test that each method turns a failed request into our own error"""
+        cases = [
+            ("post", "register_server", ("guild-1", "Test Server"), "Server not found"),
+            ("get", "get_all_servers", (), "Servers not found"),
+            ("put", "update_server", ("guild-1", "New Name"), "Server with ID 'guild-1' not found"),
+            ("delete", "delete_server", ("guild-1",), "Server with ID 'guild-1' not found"),
+            ("put", "update_club", ("club-1", {"name": "New Name"}, "guild-1"), "Club with ID 'club-1' not found"),
+            ("delete", "delete_club", ("club-1", "guild-1"), "Club with ID 'club-1' not found"),
+            ("get", "get_member", (42,), "Member with ID '42' not found"),
+            ("post", "create_member", ({"name": "Reader"},), "Member not found"),
+            ("put", "update_member", (42, {"name": "Reader"}), "Member with ID '42' not found"),
+            ("get", "get_session", ("session-1",), "Session with ID 'session-1' not found"),
+            ("post", "create_session", ({"club_id": "club-1"},), "Session not found"),
+            ("put", "update_session", ("session-1", {"due_date": None}), "Session with ID 'session-1' not found"),
+            ("delete", "delete_session", ("session-1",), "Session with ID 'session-1' not found"),
+        ]
+        for verb, method, args, message in cases:
+            with self.subTest(method=method):
+                response = Mock(status_code=404, text="Not found")
+                response.raise_for_status.side_effect = requests.exceptions.HTTPError(response=response)
+                with patch(f"requests.{verb}", return_value=response), \
+                        self.assertRaises(ResourceNotFoundError) as context:
+                    getattr(self.api, method)(*args)
+                self.assertIn(message, str(context.exception))
+
+    @patch('requests.get')
+    def test_other_request_errors(self, mock_get):
+        """Test a request error that is neither an HTTP error nor a connection problem"""
+        mock_get.side_effect = requests.exceptions.TooManyRedirects("Too many redirects")
+        with self.assertRaises(APIError) as context:
+            self.api.get_club("club-1", self.test_guild_id)
+        self.assertEqual(str(context.exception), "Request failed: Too many redirects")
+        self.assertNotIsInstance(context.exception, ServiceUnavailableError)
+
 
 if __name__ == '__main__':
     unittest.main()
