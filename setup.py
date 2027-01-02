@@ -10,7 +10,7 @@ setup(
     author_email="ivangb6@gmail.com",
     packages=find_packages(),
     install_requires=[
-        "discord.py",
+        "discord.py>=2.7.1",
         "python-dotenv",
         "supabase",
         "pytz",
@@ -18,7 +18,7 @@ setup(
         "sentry-sdk>=3.1.0",
         "coverage"
     ],
-    python_requires=">=3.8",
+    python_requires=">=3.14",
     entry_points={
         'console_scripts': [
             'kluvs-bot=main:main',

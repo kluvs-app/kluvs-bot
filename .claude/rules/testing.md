@@ -10,7 +10,7 @@ paths:
 # Testing & CI
 
 - The user runs the tests locally. To check a change yourself, push it and read `gh pr checks <pr>`.
-- CI (`run-tests.yml`) runs on PRs to `develop` and `main`, on Python 3.9. Don't use newer syntax, such as `match` or `str | None`.
+- CI (`run-tests.yml`) runs on PRs to `develop` and `main`, on the Python version in `.python-version`. Production runs the same one.
 - Codecov also checks the coverage of the lines a PR changes.
 - Tests use `unittest`. Use `IsolatedAsyncioTestCase` and `AsyncMock` for commands.
 

@@ -5,6 +5,7 @@ export ENV=dev
 VENV = .venv
 PYTHON = $(VENV)/bin/python3
 PIP = $(VENV)/bin/pip
+PYTHON_VERSION = $(shell cat .python-version)
 
 help:
 	@echo "--- Kluvs the Librarian: Command Shortcuts ---"
@@ -17,7 +18,7 @@ help:
 
 $(VENV)/bin/activate: requirements.txt
 	@echo "Creating virtual environment..."
-	python3 -m venv $(VENV)
+	python$(PYTHON_VERSION) -m venv $(VENV)
 	$(PIP) install --upgrade pip
 	$(PIP) install -r requirements.txt
 	$(PIP) install coverage flake8
