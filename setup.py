@@ -12,7 +12,6 @@ setup(
     install_requires=[
         "discord.py>=2.7.1",
         "python-dotenv",
-        "supabase",
         "pytz",
         "requests",
         "sentry-sdk>=3.1.0",

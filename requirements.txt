@@ -1,8 +1,7 @@
-discord.py>=2.7.1
-python-dotenv
-supabase
-pytz
-requests
-sentry-sdk>=3.1.0
-coverage
-codecov
+discord.py==2.7.1
+python-dotenv==1.2.5
+pytz==2026.6
+requests==2.34.2
+sentry-sdk==3.1.0
+coverage==7.18.1
+codecov==2.1.13

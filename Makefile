@@ -21,7 +21,7 @@ $(VENV)/bin/activate: requirements.txt
 	python$(PYTHON_VERSION) -m venv $(VENV)
 	$(PIP) install --upgrade pip
 	$(PIP) install -r requirements.txt
-	$(PIP) install coverage flake8
+	$(PIP) install coverage==7.18.1 flake8==7.5.0
 	@touch $(VENV)/bin/activate
 
 install: $(VENV)/bin/activate
