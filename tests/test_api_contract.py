@@ -222,7 +222,7 @@ CASES = [
     ("discussions", {}, {}, "GET /club"),
 ]
 # Commands with nothing of their own to check
-SKIPPED = {"version", "admin_help"}
+SKIPPED = {"version", "admin_help", "admin_tutorial"}
 
 
 @patch.object(discord.ui.View, "wait", confirm)

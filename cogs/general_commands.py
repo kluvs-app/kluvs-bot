@@ -1,5 +1,5 @@
 """
-General commands (help, usage, support, donate, bug, feedback)
+General commands (help, tutorial, usage, support, donate, bug, feedback)
 """
 import os
 
@@ -8,6 +8,7 @@ import discord
 
 from utils.constants import BOT_ID, FAQ_SETUP_URL, FAQ_URL
 from utils.embeds import create_embed
+from utils.tutorial import MEMBER_PAGES, send_tutorial
 
 
 class BugReportModal(discord.ui.Modal, title='Report a bug'):
@@ -121,13 +122,13 @@ def setup_general_commands(bot):
 
         embed.add_field(
             name="New to this server?",
-            value="Use `/join` to join the book club, then `/session` to see the current book.\n\n`/usage` lists all the commands.",
+            value="Use `/join` to join the book club, then `/session` to see the current book.\n\nTake a quick tour with `/tutorial`. `/usage` lists all the commands.",
             inline=False
         )
 
         embed.add_field(
             name="Server admin?",
-            value=f"Use `/setup` to create a book club. Here's a [setup guide]({FAQ_SETUP_URL}).",
+            value=f"Use `/setup` to create a book club. `/admin_tutorial` shows you around, and here's a [setup guide]({FAQ_SETUP_URL}).",
             inline=False
         )
 
@@ -139,6 +140,10 @@ def setup_general_commands(bot):
 
         embed.set_footer(text="Happy reading.")
         await interaction.response.send_message(embed=embed)
+
+    @bot.tree.command(name="tutorial", description="Take a quick tour of Kluvs")
+    async def tutorial_command(interaction: discord.Interaction):
+        await send_tutorial(interaction, MEMBER_PAGES)
 
     @bot.tree.command(name="usage", description="Show all available commands")
     async def usage_command(interaction: discord.Interaction):
@@ -165,8 +170,14 @@ def setup_general_commands(bot):
         )
 
         embed.add_field(
+            name="Help",
+            value="• `/tutorial` - Take a quick tour of Kluvs",
+            inline=False
+        )
+
+        embed.add_field(
             name="Admins",
-            value="Use `/admin_help` to see the admin commands.",
+            value="Use `/admin_help` to see the admin commands, or `/admin_tutorial` for a tour.",
             inline=False
         )
 

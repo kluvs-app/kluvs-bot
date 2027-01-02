@@ -22,6 +22,7 @@ from utils.datetime_helpers import (
 )
 from utils.errors import handle_command_error
 from utils.monitoring import report_error
+from utils.tutorial import ADMIN_PAGES, send_tutorial
 from api.bookclub_api import APIError, NoClubInChannelError, ResourceNotFoundError
 from version import __version__
 
@@ -268,6 +269,7 @@ def setup_admin_commands(bot):
                     "name": "Clubs",
                     "value": (
                         "`/club_create` — Create a new book club\n"
+                        "`/link_club` — Link a club from the Kluvs dashboard\n"
                         "`/club_update` — Update club details\n"
                         "`/club_delete` — Delete the club in this channel"
                     ),
@@ -287,6 +289,7 @@ def setup_admin_commands(bot):
                     "value": (
                         "`/session_create` — Create a reading session\n"
                         "`/session_update` — Update session\n"
+                        "`/session_finish` — Finish the active session and credit its readers\n"
                         "`/session_delete` — Delete the active session"
                     ),
                     "inline": False
@@ -303,13 +306,24 @@ def setup_admin_commands(bot):
                 },
                 {
                     "name": "Other",
-                    "value": "`/version` — Show bot version",
+                    "value": (
+                        "`/admin_tutorial` — Take a tour of the admin commands\n"
+                        "`/version` — Show bot version"
+                    ),
                     "inline": False
                 }
             ],
             footer="Type / and a command's name to see its options"
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    # ── Admin tutorial (manage_guild permission only) ────────────────────────
+
+    @bot.tree.command(name="admin_tutorial", description="Take a tour of running a book club with Kluvs")
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.guild_only()
+    async def admin_tutorial(interaction: discord.Interaction):
+        await send_tutorial(interaction, ADMIN_PAGES)
 
     # ── Setup wizard (manage_guild permission only) ──────────────────────────
 

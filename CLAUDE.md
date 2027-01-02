@@ -34,7 +34,7 @@ make api-spec    # update the saved API spec from kluvs-api (REF=<sha|branch>, d
 | `api/bookclub_api.py` | `BookClubAPI`, the only place that calls the Kluvs API, and its exceptions |
 | `api/openapi.json` | Saved copy of the `kluvs-api` spec |
 | `events/message_handler.py` | Mentions, and welcome messages for new servers and members |
-| `utils/` | `errors.py` (what users see when something fails), `monitoring.py` (Sentry), `constants.py` (shared messages, FAQ links, colors), `datetime_helpers.py`, `embeds.py`, `schedulers.py` |
+| `utils/` | `errors.py` (what users see when something fails), `monitoring.py` (Sentry), `constants.py` (shared messages, FAQ links, colors), `datetime_helpers.py`, `embeds.py`, `schedulers.py`, `tutorial.py` (tutorial pages and their buttons) |
 | `tests/` | `unittest` tests, including `test_api_contract.py`. `integration/` runs the commands against a local backend |
 | `tools/` | Release script and changelog |
 | `docs/` | `ADMIN_COMMANDS.md`, `TESTING.md`, `RELEASE_PROCESS.md` |

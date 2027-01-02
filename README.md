@@ -25,6 +25,7 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 
 ### Reading Commands
 - `/help` — Getting started guide
+- `/tutorial` — Take a quick tour of Kluvs
 - `/usage` — View all available commands
 - `/session` — Show all session details
 - `/book` — Show current book details
@@ -36,9 +37,9 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 - `/leave` — Leave the book club in the current channel
 
 ### Admin Commands
-*Requires guild owner or club admin role*
+*For server managers and club admins. See the [guide](docs/ADMIN_COMMANDS.md) for who can use what.*
 
-**Setup & Server (guild owner only):**
+**Setup & Server:**
 - `/setup` — First-run wizard: register server and create a club
 - `/server_register` — Register this Discord server
 - `/server_update` — Update server name
@@ -46,6 +47,7 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 
 **Club Management:**
 - `/club_create` — Create a new book club
+- `/link_club` — Link a club from the Kluvs dashboard
 - `/club_update` — Update club details (name, channel)
 - `/club_delete` — Delete the club
 
@@ -57,6 +59,7 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 **Session Management:**
 - `/session_create` — Create a reading session
 - `/session_update` — Update session (due date, book)
+- `/session_finish` — Finish the active session and credit its readers
 - `/session_delete` — Delete the active session
 
 **Discussion Management:**
@@ -66,6 +69,7 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 - `/discussion_sync` — Sync discussions to Discord events
 
 **Other:**
+- `/admin_tutorial` — Take a tour of the admin commands
 - `/admin_help` — Show detailed admin command reference
 - `/version` — Display bot version
 
