@@ -1,5 +1,5 @@
 """
-Tests for session commands (book, due_date, session, discussions, book_summary)
+Tests for session commands (book, due_date, session, discussions)
 """
 import unittest
 from unittest.mock import patch, MagicMock, AsyncMock
@@ -50,10 +50,6 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
             }
         })
 
-        # Set up mock for OpenAI service
-        self.bot.openai_service = MagicMock()
-        self.bot.openai_service.get_response = AsyncMock(return_value="This is a test book summary.")
-
         # Store the registered commands
         self.commands = {}
 
@@ -78,7 +74,6 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         self.assertIn('due_date', self.commands)
         self.assertIn('session', self.commands)
         self.assertIn('discussions', self.commands)
-        self.assertIn('book_summary', self.commands)
 
     async def test_book_command_success(self):
         """Test the book command with active session"""
@@ -300,44 +295,17 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         # Verify error message was sent
         interaction.response.send_message.assert_called_once()
 
-    async def test_book_summary_command_success(self):
-        """Test the book_summary command"""
-        # Mock interaction
+    async def test_no_due_date(self):
+        """Test the replies for a session without a due date"""
+        self.bot.api.find_club_in_channel.return_value['active_session']['due_date'] = None
         interaction = AsyncMock()
-        interaction.guild_id = 123456
-        interaction.channel_id = 789012
-        interaction.response.defer = AsyncMock()
-        interaction.followup.send = AsyncMock()
 
-        # Run the command
-        book_summary_command = self.commands['book_summary']['func']
-        await book_summary_command(interaction)
+        await self.commands['due_date']['func'](interaction)
+        self.assertIn("no due date", interaction.followup.send.call_args.kwargs["embed"].description)
 
-        # Verify defer was called
-        interaction.response.defer.assert_called_once()
-
-        # Verify OpenAI service was called with the book title
-        self.bot.openai_service.get_response.assert_called_once()
-        args, _ = self.bot.openai_service.get_response.call_args
-        self.assertIn("Test Book Title", args[0])
-
-        # Verify followup.send was called
-        interaction.followup.send.assert_called_once()
-
-    async def test_book_summary_command_no_guild(self):
-        """Test the book_summary command when not in a guild"""
-        # Mock interaction with no guild_id
-        interaction = AsyncMock()
-        interaction.guild_id = None
-        interaction.response.send_message = AsyncMock()
-
-        # Run the command
-        book_summary_command = self.commands['book_summary']['func']
-        await book_summary_command(interaction)
-
-        # Verify error message was sent
-        interaction.response.send_message.assert_called_once()
-        self.assertTrue(interaction.response.send_message.call_args.kwargs.get('ephemeral'))
+        await self.commands['session']['func'](interaction)
+        fields = interaction.followup.send.call_args.kwargs["embed"].fields
+        self.assertEqual([f.value for f in fields if f.name == "Due date"], ["Not set"])
 
 
 if __name__ == '__main__':

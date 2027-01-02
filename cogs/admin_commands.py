@@ -873,12 +873,12 @@ def setup_admin_commands(bot):
     @app_commands.autocomplete(book=book_autocomplete)
     @app_commands.describe(
         book="Search and select a book",
-        due_date="Reading deadline (YYYY-MM-DD, e.g. 2026-06-01)"
+        due_date="Reading deadline, if there is one (YYYY-MM-DD, e.g. 2026-06-01)"
     )
     async def session_create_command(
         interaction: discord.Interaction,
         book: str,
-        due_date: str
+        due_date: str = None
     ):
         await interaction.response.defer(ephemeral=True)
 
@@ -904,14 +904,15 @@ def setup_admin_commands(bot):
             return
 
         # Validate due_date format (YYYY-MM-DD)
-        try:
-            datetime.strptime(due_date, "%Y-%m-%d")
-        except ValueError:
-            await send_ephemeral(interaction,
-                "Enter the due date as YYYY-MM-DD, such as `2026-06-01`.",
-                ephemeral=True
-            )
-            return
+        if due_date:
+            try:
+                datetime.strptime(due_date, "%Y-%m-%d")
+            except ValueError:
+                await send_ephemeral(interaction,
+                    "Enter the due date as YYYY-MM-DD, such as `2026-06-01`.",
+                    ephemeral=True
+                )
+                return
 
         match = _BOOK_CHOICE_RE.fullmatch(book)
         if not match:
@@ -924,14 +925,15 @@ def setup_admin_commands(bot):
         session_data = {
             "club_id": club_data["id"],
             "book_id": book_id,
-            "due_date": due_date,
         }
+        if due_date:
+            session_data["due_date"] = due_date
 
         await asyncio.to_thread(bot.api.create_session, session_data)
 
         embed = create_embed(
             title="Session created",
-            description=f"The new session is due on {due_date}.",
+            description=f"The new session is due on {due_date}." if due_date else "The new session has no due date.",
             color_key="success"
         )
         await send_ephemeral(interaction,embed=embed)
@@ -1066,9 +1068,10 @@ def setup_admin_commands(bot):
             return
 
         session_id = club_data["active_session"]["id"]
+        book_title = club_data["active_session"]["book"]["title"]
         confirmed = await _confirm(
             interaction,
-            "This will permanently delete the active reading session."
+            f"This will permanently delete the session for **{book_title}**, along with its discussions."
         )
         if not confirmed:
             embed = create_embed(
@@ -1083,7 +1086,7 @@ def setup_admin_commands(bot):
             event_warning = await _remove_events(interaction, _discussion_ids(club_data))
             embed = create_embed(
                 title="Session deleted",
-                description="The active session is gone, along with its discussions." + event_warning,
+                description=f"The session for **{book_title}** is gone, along with its discussions." + event_warning,
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -1162,7 +1165,7 @@ def setup_admin_commands(bot):
         title="Discussion title (e.g. 'Chapters 1-5')",
         date="Discussion date (YYYY-MM-DD)",
         time="Discussion start time in 24h format (HH:MM, e.g. 18:00)",
-        timezone="Time zone for the date and time (default: UTC). Search for a city, e.g. New York",
+        timezone="Your time zone. Search for a city, e.g. New York",
         duration="Duration in hours (default: 1)",
         location="Location (default: Discord)",
         channel="The channel containing the club (defaults to current channel)"
@@ -1172,7 +1175,7 @@ def setup_admin_commands(bot):
         title: str,
         date: str,
         time: str,
-        timezone: str = "UTC",
+        timezone: str,
         duration: float = 1.0,
         location: str = "Discord",
         channel: discord.TextChannel = None
@@ -1280,7 +1283,7 @@ def setup_admin_commands(bot):
         title="New title",
         date="New date (YYYY-MM-DD)",
         time="New start time in 24h format (HH:MM, e.g. 18:00)",
-        timezone="Time zone for the new date or time (default: UTC). Search for a city, e.g. New York",
+        timezone="Your time zone, needed for a new date or time. Search for a city, e.g. New York",
         location="New location",
         channel="The channel containing the club (defaults to current channel)"
     )
@@ -1290,7 +1293,7 @@ def setup_admin_commands(bot):
         title: str = None,
         date: str = None,
         time: str = None,
-        timezone: str = "UTC",
+        timezone: str = None,
         location: str = None,
         channel: discord.TextChannel = None
     ):
@@ -1337,10 +1340,14 @@ def setup_admin_commands(bot):
                 )
                 return
 
-        timezone_name = find_timezone(timezone)
-        if not timezone_name:
-            await send_ephemeral(interaction, _INVALID_TIMEZONE)
-            return
+        if date or time:
+            if not timezone:
+                await send_ephemeral(interaction, "Pick your `timezone` too, so we get the new time right.")
+                return
+            timezone_name = find_timezone(timezone)
+            if not timezone_name:
+                await send_ephemeral(interaction, _INVALID_TIMEZONE)
+                return
 
         session_id = club_data["active_session"]["id"]
         try:

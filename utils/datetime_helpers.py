@@ -23,7 +23,7 @@ def search_timezones(query: str) -> list:
     return [name for key, name in _TIMEZONES.items() if query in key]
 
 
-def parse_scheduled_at(date_str: str, time_str: str, timezone_name: str = "UTC") -> str:
+def parse_scheduled_at(date_str: str, time_str: str, timezone_name: str) -> str:
     """Combines a 'YYYY-MM-DD' date and 'HH:MM' time in a time zone into a UTC scheduled_at ISO string."""
     local = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M")
     return pytz.timezone(timezone_name).localize(local).astimezone(timezone.utc).isoformat()

@@ -25,7 +25,6 @@ class BotConfig:
             self.SUPABASE_KEY = os.getenv("SUPABASE_KEY")
         
         # API Keys
-        self.KEY_OPENAI = os.getenv("KEY_OPEN_AI")
         self.SENTRY_DSN = os.getenv("SENTRY_DSN")
         
         # Print debug information
@@ -37,7 +36,6 @@ class BotConfig:
     def _log_settings(self):
         """Log which settings are present"""
         logger.info("TOKEN: %s", "SET" if self.TOKEN else "NOT SET")
-        logger.info("KEY_OPENAI: %s", "SET" if self.KEY_OPENAI else "NOT SET")
         logger.info("SENTRY_DSN: %s", "SET" if self.SENTRY_DSN else "NOT SET")
     
     def _validate(self):

@@ -32,7 +32,7 @@ def init_sentry(dsn, env):
         before_send=_scrub,
         # Log lines hold user IDs, so they stay out of Sentry.
         disabled_integrations=[LoggingIntegration()],
-        # Leaves out the OpenAI integration, which would record prompts and responses.
+        # Keeps integrations from recording more than the errors.
         auto_enabling_integrations=False,
         data_collection={
             "user_info": False,

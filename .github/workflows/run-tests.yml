@@ -29,7 +29,6 @@ jobs:
         ENV: "dev"
         DEV_TOKEN: ${{ secrets.DEV_TOKEN }}
         KEY_WEATHER: ${{ secrets.KEY_WEATHER }}
-        KEY_OPEN_AI: ${{ secrets.KEY_OPEN_AI }}
 
     - name: Upload coverage to Codecov
       uses: codecov/codecov-action@v4

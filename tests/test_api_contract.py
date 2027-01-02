@@ -221,14 +221,15 @@ CASES = [
     ("member_remove", {"member": _make_user(333)}, {"GET /member": _member("club-1", role="member")}, "PUT /member"),
     ("member_role", {"member": _make_user(333), "role": "admin"}, {}, "PUT /member"),
     ("session_create", {"book": "kluvs:42", "due_date": "2026-06-30"}, NO_SESSION, "POST /session"),
+    ("session_create", {"book": "kluvs:42"}, NO_SESSION, "POST /session"),
     ("session_create", {"book": "hardcover:7", "due_date": "2026-06-30"}, NO_SESSION, "POST /session"),
     ("session_create", {"book": "google:gid-1", "due_date": "2026-06-30"}, NO_SESSION, "POST /session"),
     ("session_update", {"due_date": "2026-07-30"}, {}, "PUT /session"),
     ("session_update", {"book": "kluvs:43"}, {}, "POST /session"),
     ("session_delete", {}, {}, "DELETE /session"),
     ("session_finish", {}, {}, "PUT /session"),
-    ("discussion_add", {"title": "Part 2", "date": "2026-06-15", "time": "18:00"}, {}, "POST /discussion"),
-    ("discussion_update", {"discussion_id": "disc-1", "time": "19:00"}, {}, "PUT /discussion"),
+    ("discussion_add", {"title": "Part 2", "date": "2026-06-15", "time": "18:00", "timezone": "America/New_York"}, {}, "POST /discussion"),
+    ("discussion_update", {"discussion_id": "disc-1", "time": "19:00", "timezone": "America/New_York"}, {}, "PUT /discussion"),
     ("discussion_delete", {"discussion_id": "disc-1"}, {}, "DELETE /discussion"),
     ("discussion_sync", {}, {}, "GET /session"),
     ("join", {}, NO_MEMBER, "POST /member"),
@@ -240,7 +241,7 @@ CASES = [
     ("discussions", {}, {}, "GET /club"),
 ]
 # Commands with nothing of their own to check
-SKIPPED = {"version", "admin_help", "book_summary"}
+SKIPPED = {"version", "admin_help"}
 
 
 async def _confirm(view):
