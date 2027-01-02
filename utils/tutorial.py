@@ -112,7 +112,12 @@ class TutorialView(discord.ui.View):
     @property
     def embed(self) -> discord.Embed:
         title, text = self.pages[self.index]
-        return create_embed(title=title, description=text, footer=f"Page {self.index + 1} of {len(self.pages)}")
+        return create_embed(
+            title=title,
+            description=text,
+            color_key="copper",
+            footer=f"Page {self.index + 1} of {len(self.pages)}"
+        )
 
     def _update_buttons(self):
         self.prev_button.disabled = self.index == 0
@@ -128,7 +133,7 @@ class TutorialView(discord.ui.View):
     async def prev_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self._turn_page(interaction, -1)
 
-    @discord.ui.button(label="Next", style=discord.ButtonStyle.primary)
+    @discord.ui.button(label="Next", style=discord.ButtonStyle.secondary)
     async def next_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self._turn_page(interaction, 1)
 

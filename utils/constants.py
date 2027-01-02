@@ -34,6 +34,7 @@ COLORS = {
     "purp": Color.purple(),
     "royal": Color.gold(),
     "misc": Color.teal(),
+    "copper": Color(0xD16D30),  # --kluvs-primary in the design system
     "blank": Color.dark_grey()
 }
 

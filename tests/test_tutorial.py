@@ -34,6 +34,7 @@ class TestTutorialView(unittest.IsolatedAsyncioTestCase):
     async def test_starts_on_the_first_page(self):
         self._assert_page("One", "Page 1 of 3", prev_disabled=True, next_disabled=False)
         self.assertEqual(self.view.embed.description, "First page")
+        self.assertEqual(self.view.embed.color, discord.Color(0xD16D30))
 
     async def test_next_and_prev_turn_the_pages(self):
         await self._click(self.view.next_button)
