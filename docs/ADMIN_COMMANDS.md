@@ -1,312 +1,262 @@
 # Admin Commands Guide
 
-All admin commands are **slash commands** (use `/` prefix).
+All admin commands are **slash commands**. Type `/` and a command's name to see its options.
 
-## Permission Model
+In the examples, `<option>` is required and `[option]` is optional. Discord shows optional ones behind "+ more".
 
-- **Server commands**: Guild owner only
-- **Club/Member/Session/Discussion commands**: Guild owner OR club admin/owner in the target club
+## Who can use them
 
-Guild owners have unrestricted access to all commands in their server. This allows bootstrapping:
-register server → create first club → add members → promote an admin.
+Discord only shows admin commands to people with the **Manage Server** permission. A server can change that for each command in **Server Settings > Integrations**.
 
-## Using an Admin Channel
+The bot then checks:
 
-All club/member/session/discussion commands accept an optional `channel` parameter so they can be
-issued from a dedicated `#admin` channel without needing to navigate to the club channel.
+| Commands | Who can run them |
+|---|---|
+| Changes to a club, its members, sessions or discussions | Server managers, and the club's owner and admins |
+| `/club_create` | Server managers |
+| `/link_club` | The club's owner and admins |
+| `/setup`, `/server_*`, `/admin_tutorial` | Anyone Discord shows them to |
+| `/admin_help` | Server managers, and the owner and admins of the channel's club |
+
+**Server managers** are the server's owner and anyone with the Administrator or Manage Server permission.
+
+A club admin without Manage Server won't see these commands until the server allows it in Integrations.
+
+## Using an admin channel
+
+Most commands work on the club in the current channel. Use their `channel` option to run them from somewhere else, such as an `#admin` channel:
 
 ```
-# From #admin channel, targeting #book-club (id: 123456789)
-/member_add user: alice channel: 123456789
-/session_update due_date: 2026-06-15 channel: 123456789
-/club_delete channel: 123456789
+/member_add member: @alice channel: #book-club
+/session_update due_date: 2026-06-15 channel: #book-club
 ```
 
-Omitting the `channel` parameter targets the current channel as usual.
+These have no `channel` option:
+- `/setup`, `/link_club` and `/session_create` always use the current channel.
+- `/server_*` commands apply to the whole server.
+
+## Replies and confirmation
+
+Replies are only shown to the person who ran the command, except for `/setup` and `/version`.
+
+Commands that delete something ask first, with **Confirm** and **Cancel** buttons. So do `/session_finish` and changing a session's book. Nothing changes if you don't answer within 60 seconds.
 
 ---
 
-## Server Commands
+## Getting started
 
-These are server-wide operations and do **not** support the `channel` parameter.
+### `/setup`
+
+Registers the server and creates a book club in the current channel. You become the club's owner.
+
+**Usage**: `/setup <club_name>`
+
+### `/admin_tutorial`
+
+Walks through running a book club, one page at a time.
+
+**Usage**: `/admin_tutorial`
+
+### `/admin_help`
+
+Lists the admin commands.
+
+**Usage**: `/admin_help`
+
+### `/version`
+
+Shows the bot's version. Anyone can use it.
+
+**Usage**: `/version`
+
+---
+
+## Server commands
 
 ### `/server_register`
 
-Registers the Discord server with the bot.
+Registers the server with Kluvs. `/setup` and `/link_club` do this for you.
 
-**Permission**: Guild owner only  
 **Usage**: `/server_register`
 
 ### `/server_update`
 
-Updates the server's registered name.
+Changes the server's registered name.
 
-**Permission**: Guild owner only  
-**Usage**: `/server_update name: <new_name>`
-
-**Example**: `/server_update name: "My Book Club Server"`
+**Usage**: `/server_update <name>`
 
 ### `/server_delete`
 
 Removes the server's registration. Delete its clubs with `/club_delete` first.
 
-**Permission**: Guild owner only  
 **Usage**: `/server_delete`  
-**Confirmation**: Requires `y`
+**Asks to confirm**: Yes
 
 ---
 
-## Club Commands
+## Club commands
+
+Each channel can have one club.
 
 ### `/club_create`
 
-Creates a new book club. The caller is **automatically assigned as club owner**.
+Creates a book club in a channel. You become its owner. The server must already be registered.
 
-**Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/club_create name: <name> [channel: <channel_id>]`
+**Usage**: `/club_create <name> [channel]`
 
-**Examples**:
-```
-/club_create name: "Classic Literature"
-/club_create name: "Sci-Fi Club" channel: 123456789
-```
+### `/link_club`
+
+Links a club you created on the Kluvs dashboard to the current channel. Your Discord account must be linked to your Kluvs account, and the club can't already be linked to a channel.
+
+**Usage**: `/link_club <club_id>`
+
+`club_id` is the club's ID from the dashboard.
 
 ### `/club_update`
 
-Updates club details. Use `new_channel` to move the club to a different Discord channel.
-Use `channel` to target a specific club from another channel (e.g. `#admin`).
+Renames a club or moves it to another channel. Enter at least one of `name` and `new_channel`.
 
-**Permission**: Guild owner OR club admin in the target channel  
-**At least one of** `name` or `new_channel` required
+**Usage**: `/club_update [name] [new_channel] [channel]`
 
-**Examples**:
-```
-/club_update name: "Sci-Fi Readers"
-/club_update new_channel: 987654321
-/club_update name: "Updated" new_channel: 987654321 channel: 123456789
-```
+`channel` is where the club is now, and `new_channel` is where it's going.
 
 ### `/club_delete`
 
-Deletes the book club and all its data.
+Deletes a club and all its data, along with the Discord events for its active session's discussions.
 
-**Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/club_delete [channel: <channel_id>]`  
-**Confirmation**: Requires `y`
-
-**Example**: `/club_delete channel: 123456789`
+**Usage**: `/club_delete [channel]`  
+**Asks to confirm**: Yes
 
 ---
 
-## Member Commands
+## Member commands
+
+Anyone who can use a club's channel can `/join` it. To limit who joins, limit who can use the channel.
 
 ### `/member_add`
 
-Adds a Discord user to a club. If the user already has a member record (from another club),
-they are linked to this club without creating a duplicate.
+Adds someone from the server to a club.
 
-**Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/member_add user: @Username [channel: <channel_id>]`
-
-**Examples**:
-```
-/member_add user: alice
-/member_add user: alice channel: 123456789
-```
+**Usage**: `/member_add <member> [channel]`
 
 ### `/member_remove`
 
-Removes a member by their ID.
+Removes someone from a club. They can `/join` again while they have access to its channel. The club's owner can't be removed.
 
-**Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/member_remove member_id: <member_id> [channel: <channel_id>]`  
-**Confirmation**: Requires `y`
-
-**Example**: `/member_remove member_id: 42 channel: 123456789`
+**Usage**: `/member_remove <member> [channel]`  
+**Asks to confirm**: Yes
 
 ### `/member_role`
 
-Updates a member's role in the club.
+Changes someone's role in a club.
 
-**Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/member_role member_id: <member_id> role: <admin|member> [channel: <channel_id>]`
+**Usage**: `/member_role <member> <role> [channel]`
 
-**Roles**:
-- `admin` — Can manage club/members/sessions/discussions
-- `member` — Standard membership, read-only access to club commands
-
-**Examples**:
-```
-/member_role member_id: 42 role: admin
-/member_role member_id: 42 role: member channel: 123456789
-```
+- `admin` can manage the club, its members, sessions and discussions.
+- `member` can take part, but not manage the club.
 
 ---
 
-## Session Commands
+## Session commands
+
+A club has one active session at a time.
 
 ### `/session_create`
 
-Creates a new reading session for the club in the current channel. The club can't already have an active session.
+Starts a reading session for the club in the current channel. Search for the book and pick it from the list.
 
-**Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/session_create book: <book, selected from autocomplete> [due_date: <YYYY-MM-DD>]`
+**Usage**: `/session_create <book> [due_date]`
 
-**Examples**:
-```
-/session_create book: "Dune" due_date: 2026-06-30
-```
+**Example**: `/session_create book: Dune due_date: 2026-06-30`
 
 ### `/session_update`
 
-Updates the active session. At least one of `due_date` or `book` required.
+Changes the active session's due date or book. Enter at least one of them.
 
-**Permission**: Guild owner OR club admin in the target channel  
+**Usage**: `/session_update [due_date] [book] [channel]`  
+**Asks to confirm**: When the book changes
 
-**Parameters**:
-- `due_date` — Session due date in YYYY-MM-DD format
-- `book` — The new book, selected from autocomplete. Changing the book replaces the session: its discussions and history are deleted, and members marked as reading carry over. The due date carries over unless you give a new one.
-- `channel` — Optional target channel ID
+Changing the book replaces the session. Its discussions, their Discord events and its history are deleted. Members marked as reading carry over, and so does the due date unless you enter a new one.
 
-**Confirmation**: Changing the book requires clicking **Confirm**
+### `/session_finish`
 
-**Examples**:
-```
-/session_update due_date: 2026-06-15
-/session_update book: "Dune" channel: 123456789
-/session_update due_date: 2026-06-15 book: "Dune" channel: 123456789
-```
+Finishes the active session and gives credit to the members marked as reading. Its discussions and their Discord events are kept.
+
+**Usage**: `/session_finish [channel]`  
+**Asks to confirm**: Yes
 
 ### `/session_delete`
 
-Deletes the active reading session.
+Deletes the active session, its discussions and their Discord events.
 
-**Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/session_delete [channel: <channel_id>]`  
-**Confirmation**: Requires `y`
-
-**Example**: `/session_delete channel: 123456789`
+**Usage**: `/session_delete [channel]`  
+**Asks to confirm**: Yes
 
 ---
 
-## Discussion Commands
+## Discussion commands
 
-Discussion commands manage discussion topics for reading sessions. Discussions can be synced to Discord events for calendar integration.
+Discussions belong to the active session. Each one gets a Discord event, which needs the bot to have the **Manage Events** permission.
+
+Enter dates as `YYYY-MM-DD` and times in 24-hour format, such as `18:00`. `timezone` is your own time zone: search for a city and pick one from the list.
 
 ### `/discussion_add`
 
-Adds a discussion to the active session and creates a Discord event for it.
+Adds a discussion and creates its Discord event.
 
-**Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/discussion_add title: <title> date: <YYYY-MM-DD> time: <HH:MM> timezone: <time zone> [duration: <hours>] [location: <location>] [channel: <channel_id>]`
+**Usage**: `/discussion_add <title> <date> <time> <timezone> [duration] [location] [channel]`
 
-**Note**: `timezone` is your own time zone. Search for a city, such as New York
+- `duration` is in hours. The default is 1.
+- `location` is "Discord" unless you enter one.
 
-**Examples**:
-```
-/discussion_add title: "Character Analysis" date: 2026-05-15 time: 18:00 timezone: America/New_York
-/discussion_add title: "Plot Summary" date: 2026-05-20 time: 18:00 timezone: America/New_York channel: 123456789
-```
+**Example**: `/discussion_add title: Chapters 1-5 date: 2026-05-15 time: 18:00 timezone: America/New_York`
 
 ### `/discussion_update`
 
-Updates an existing discussion in the active session, and its Discord event.
+Changes a discussion and its Discord event. Pick the discussion from the list and enter at least one change. A new date or time also needs a `timezone`.
 
-**Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/discussion_update discussion_id: <discussion> [title: <title>] [date: <YYYY-MM-DD>] [time: <HH:MM>] [timezone: <time zone>] [location: <location>] [channel: <channel_id>]`
-
-**Note**: Use autocomplete to select from available discussions. A new date or time also needs a `timezone`
-
-**Examples**:
-```
-/discussion_update discussion_id: "Character Analysis — 2026-05-15" title: "Character Deep Dive" date: 2026-05-22 timezone: America/New_York
-/discussion_update discussion_id: "Theme Discussion — 2026-05-25" title: "Major Themes" channel: 123456789
-```
+**Usage**: `/discussion_update <discussion_id> [title] [date] [time] [timezone] [location] [channel]`
 
 ### `/discussion_delete`
 
-Deletes a discussion from the active session, and its Discord event.
+Deletes a discussion and its Discord event. Pick the discussion from the list.
 
-**Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/discussion_delete discussion: <discussion_id> [channel: <channel_id>]`  
-**Confirmation**: Requires `y`
-
-**Example**: `/discussion_delete discussion: "Character Analysis — 2026-05-15"`
+**Usage**: `/discussion_delete <discussion_id> [channel]`  
+**Asks to confirm**: Yes
 
 ### `/discussion_sync`
 
-Creates Discord events (calendar entries) for any discussions that don't have one yet.
-Automatically syncs discussion date and title to the Discord event.
+Creates Discord events for discussions that don't have one. It doesn't change or remove existing events.
 
-**Permission**: Guild owner OR club admin in the target channel  
-**Usage**: `/discussion_sync [channel: <channel_id>]`
+**Usage**: `/discussion_sync [default_duration] [channel]`
 
-**Example**: `/discussion_sync channel: 123456789`
+`default_duration` is how long the new events last, in hours. The default is 1.
 
 ---
 
-## Utility Commands
+## Common messages
 
-### `/version`
-
-Shows the current version of the bot.
-
-**Usage**: `/version`
-
-### `/admin_help`
-
-Shows detailed admin command reference (in-Discord).
-
-**Usage**: `/admin_help`
-
-### `/setup`
-
-First-run wizard: registers the server and creates a book club in one command.
-
-**Permission**: Guild owner only  
-**Usage**: `/setup`
+| Message | What to do |
+|---|---|
+| "You need to be a club admin or owner to do that." | Ask a server manager, or the club's owner or an admin |
+| "There's no book club in that channel." | Check the channel, or create a club with `/setup` or `/club_create` |
+| "This channel already has a book club." | Use another channel, or delete the existing club first |
+| "There's no active session in that channel." | Start one with `/session_create` |
+| "This club already has an active session." | Change it with `/session_update`, or finish it with `/session_finish` |
+| "The bot needs the **Manage Events** permission." | Give the bot that permission, then run `/discussion_sync` to create any missing events |
 
 ---
 
-## Error Reference
+## Example: a new server
 
-| Error | Cause | Solution |
-|-------|-------|----------|
-| `❌ Only the server owner can use this command` | Non-owner running a server command | Ask the guild owner |
-| `You need to be a club admin or owner to do that.` | Insufficient permissions | Ask a club admin or the guild owner |
-| `There's no book club in that channel.` | No club linked to the target channel | Create one with `/club_create` |
-| `There's no active session in that channel.` | No reading session in progress | Create one with `/session_create` |
-| `❌ Role must be 'admin' or 'member'` | Invalid role in `/member_role` | Use `admin` or `member` |
-| `⏰ Confirmation timed out` | No response within 30 seconds | Re-run the command |
-
----
-
-## Bootstrap Workflow
-
-Fresh server setup from an `#admin` channel (channel ID: `123456`):
+Run these in the channel where you want the club:
 
 ```
-1. /server_register
-   ✅ Server registered
-
-2. /club_create name: "My Book Club" channel: 123456
-   ✅ Club created — caller assigned as owner
-
-3. /member_add user: alice channel: 123456
-   ✅ Alice added
-
-4. /member_role member_id: <alice_id> role: admin channel: 123456
-   ✅ Alice is now admin
-
-5. /session_create book: "Dune" due_date: 2026-06-30 (run it in the club's channel)
-   ✅ Session created
-
-6. /session_update due_date: 2026-06-15 channel: 123456
-   ✅ Due date set
-
-7. /discussion_add title: "Character Analysis" date: 2026-05-15 time: 18:00 timezone: America/New_York channel: 123456
-   ✅ Discussion added
-
-8. /discussion_sync channel: 123456
-   ✅ Discord events created for discussions
+1. /setup club_name: My Book Club
+2. /member_add member: @alice
+3. /member_role member: @alice role: admin
+4. /session_create book: Dune due_date: 2026-06-30
+5. /discussion_add title: Chapters 1-5 date: 2026-05-15 time: 18:00 timezone: America/New_York
 ```
+
+Everyone else can use `/join` in the same channel.
