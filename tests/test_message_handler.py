@@ -89,8 +89,8 @@ class TestMessageHandler(unittest.IsolatedAsyncioTestCase):
         message.guild = MagicMock()
 
         # Force random to skip greeting but trigger reaction
-        # Need 3 values: first for greeting check, second for reaction check, third for random reaction
-        with patch('random.random', side_effect=[0.5, 0.6, 1.0]):
+        # Need 2 values: first for greeting check, second for reaction check
+        with patch('random.random', side_effect=[0.5, 0.6]):
             with patch('random.choice', return_value="📚"):
                 on_message = self.handlers['on_message']
                 await on_message(message)
@@ -98,46 +98,21 @@ class TestMessageHandler(unittest.IsolatedAsyncioTestCase):
                 # Verify reaction was added
                 message.add_reaction.assert_called_once_with("📚")
 
-    async def test_on_message_with_together_keyword(self):
-        """Test message handler responds to 'together' keyword in any case"""
-        # Create a message with the 'together' keyword
+    async def test_on_message_ignores_ordinary_messages(self):
+        """Test message handler leaves messages that don't mention the bot alone"""
         message = MagicMock()
         message.author = MagicMock(id=777)
-        message.content = "We should read TOGETHER next week."
+        message.content = "We should read together next week."
         message.mentions = []
         message.channel = AsyncMock()
         message.add_reaction = AsyncMock()
-        message.guild = MagicMock()
 
-        # Avoid random reactions
-        with patch('random.random', return_value=1.0):
-            # Run the handler
-            on_message = self.handlers['on_message']
-            await on_message(message)
+        with patch('random.random', return_value=0.0):
+            await self.handlers['on_message'](message)
 
-            # Verify the response was sent
-            message.channel.send.assert_called_once_with('Reading is done best in community.')
-
-    async def test_on_message_random_reaction(self):
-        """Test message handler sometimes adds random reactions"""
-        # Create a normal message (not starting with !)
-        message = MagicMock()
-        message.author = MagicMock(id=666)
-        message.content = "I'm reading a great book."
-        message.mentions = []
-        message.channel = AsyncMock()
-        message.add_reaction = AsyncMock()
-        message.guild = MagicMock()
-
-        # Force random value to trigger reaction (0.1 < 0.3)
-        with patch('random.random', return_value=0.1):
-            with patch('random.choice', return_value="🦉"):
-                # Run the handler
-                on_message = self.handlers['on_message']
-                await on_message(message)
-
-                # Verify a reaction was added
-                message.add_reaction.assert_called_once_with("🦉")
+        message.channel.send.assert_not_called()
+        message.add_reaction.assert_not_called()
+        self.bot.process_commands.assert_called_once_with(message)
 
     async def test_on_message_command_prefix_no_random_reaction(self):
         """Test that messages starting with ! don't get random reactions"""

@@ -5,7 +5,7 @@ import asyncio
 import logging
 import random
 import discord
-from utils.constants import GREETINGS, REACTIONS, GREETING_MESSAGE_PERCENTAGE, REACT_TO_MENTION_PERCENTAGE, REACT_TO_RANDOM_PERCENTAGE
+from utils.constants import GREETINGS, REACTIONS, GREETING_MESSAGE_PERCENTAGE, REACT_TO_MENTION_PERCENTAGE
 from utils.embeds import create_embed
 from utils.monitoring import report_error
 
@@ -20,8 +20,6 @@ def setup_message_handlers(bot):
         if message.author == bot.user:
             return
 
-        msg_content = message.content.lower()
-        
         # Handle mentions
         if bot.user in message.mentions:
             if random.random() < GREETING_MESSAGE_PERCENTAGE:
@@ -29,14 +27,6 @@ def setup_message_handlers(bot):
             elif random.random() > REACT_TO_MENTION_PERCENTAGE:
                 await message.add_reaction(random.choice(REACTIONS))
                 
-        # Handle keywords
-        if 'together' in msg_content:
-            await message.channel.send('Reading is done best in community.')
-            
-        # Random reactions
-        if not message.content.startswith('!') and random.random() < REACT_TO_RANDOM_PERCENTAGE:
-            await message.add_reaction(random.choice(REACTIONS))
-            
         await bot.process_commands(message)
 
     @bot.event

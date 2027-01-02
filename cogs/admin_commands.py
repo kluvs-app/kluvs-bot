@@ -8,10 +8,17 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Literal
 import discord
+import pytz
 from discord import app_commands
 
 from utils.embeds import create_embed
-from utils.datetime_helpers import to_discord_timestamp, format_human_readable, parse_scheduled_at
+from utils.datetime_helpers import (
+    find_timezone,
+    format_human_readable,
+    parse_scheduled_at,
+    search_timezones,
+    to_discord_timestamp,
+)
 from utils.errors import handle_command_error
 from utils.monitoring import report_error
 from api.bookclub_api import APIError, NoClubInChannelError, ResourceNotFoundError
@@ -25,6 +32,7 @@ _DISC_ID_RE = re.compile(r"discussion_id:(\S+)")
 # Value of a book autocomplete choice: the ID's type, then the ID.
 _BOOK_CHOICE_RE = re.compile(r"(kluvs|hardcover):([0-9]+)|(google):([\w-]+)", re.ASCII)
 _INVALID_BOOK = "❌ Invalid book selection. Please use the autocomplete dropdown."
+_INVALID_TIMEZONE = "We don't know that time zone. Pick one from the list, such as `America/New_York`."
 
 
 async def discussion_autocomplete(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
@@ -50,6 +58,10 @@ async def discussion_autocomplete(interaction: discord.Interaction, current: str
         logger.exception("Discussion autocomplete failed. No suggestions shown.")
         report_error(e, command="discussion_autocomplete")
         return []
+
+
+async def timezone_autocomplete(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+    return [app_commands.Choice(name=name, value=name) for name in search_timezones(current)[:25]]
 
 
 async def book_autocomplete(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
@@ -179,6 +191,33 @@ def setup_admin_commands(bot):
             return None
         return detail["book"]["id"]
 
+    def _discussion_ids(club_data: dict):
+        session = club_data.get("active_session") or {}
+        return {discussion["id"] for discussion in session.get("discussions", [])}
+
+    async def _change_events(interaction: discord.Interaction, discussion_ids: set, action: str, change):
+        """
+        Awaits change(event) for the Discord event of each discussion.
+        Returns a warning to add to the reply, or "" if nothing went wrong.
+        """
+        if not discussion_ids:
+            return ""
+        try:
+            for event in await interaction.guild.fetch_scheduled_events():
+                match = _DISC_ID_RE.search(event.description or "")
+                if match and match[1] in discussion_ids:
+                    await change(event)
+        except discord.Forbidden:
+            return f"\n\nWe couldn't {action} the Discord event. The bot needs the **Manage Events** permission."
+        except discord.HTTPException as e:
+            logger.exception("Discord event change failed. Events may be out of date. [guild=%s]", interaction.guild_id)
+            report_error(e, command=interaction.command.qualified_name, guild_id=interaction.guild_id)
+            return f"\n\nWe couldn't {action} the Discord event. You can do it from the server's events."
+        return ""
+
+    async def _remove_events(interaction: discord.Interaction, discussion_ids: set):
+        return await _change_events(interaction, discussion_ids, "remove", lambda event: event.delete())
+
     # ── Version ──────────────────────────────────────────────────────────────
 
     @bot.tree.command(name="version", description="Shows the current version of the bot")
@@ -220,7 +259,7 @@ def setup_admin_commands(bot):
                         "`/setup` — First-run wizard: register server and create a club\n"
                         "`/server_register` — Register this Discord server\n"
                         "`/server_update` — Update server name\n"
-                        "`/server_delete` — Delete server and all data"
+                        "`/server_delete` — Remove this server's registration"
                     ),
                     "inline": False
                 },
@@ -399,15 +438,15 @@ def setup_admin_commands(bot):
         except APIError as e:
             await handle_command_error(interaction, e, "update this server")
 
-    @bot.tree.command(name="server_delete", description="Delete this server's registration and all data")
+    @bot.tree.command(name="server_delete", description="Remove this server's registration. Delete its clubs first.")
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.guild_only()
     async def server_delete(interaction: discord.Interaction):
-        """Deletes the server registration and all associated data."""
+        """Deletes the server registration. The API refuses while the server still has clubs."""
         await interaction.response.defer(ephemeral=True)
         confirmed = await _confirm(
             interaction,
-            "⚠️ This will delete **all server data** including clubs, members, and sessions. "
+            "⚠️ This will remove this server's registration from Kluvs. If it still has clubs, delete them first. "
             "Click **Confirm** to proceed or **Cancel** to abort."
         )
         if not confirmed:
@@ -422,13 +461,12 @@ def setup_admin_commands(bot):
             await asyncio.to_thread(bot.api.delete_server, str(interaction.guild_id))
             embed = create_embed(
                 title="✅ Server Deleted",
-                description="Server registration and all associated data have been removed.",
+                description="This server is no longer registered with Kluvs.",
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
         except APIError as e:
-            err = str(e).lower()
-            if any(k in err for k in ("foreign key", "fk_", "club", "violates")):
+            if "existing clubs" in str(e).lower():
                 embed = create_embed(
                     title="❌ Cannot Delete Server",
                     description=(
@@ -595,9 +633,10 @@ def setup_admin_commands(bot):
             return
         try:
             await asyncio.to_thread(bot.api.delete_club, club_data["id"], guild_id)
+            event_warning = await _remove_events(interaction, _discussion_ids(club_data))
             embed = create_embed(
                 title="✅ Club Deleted",
-                description=f"**{club_data['name']}** has been deleted.",
+                description=f"**{club_data['name']}** has been deleted." + event_warning,
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -985,9 +1024,10 @@ def setup_admin_commands(bot):
                 except APIError as e:
                     await handle_command_error(interaction, e, "update the session")
                     return
+                event_warning = await _remove_events(interaction, _discussion_ids(club_data))
                 embed = create_embed(
                     title="✅ Session Updated",
-                    description="The session now has a new book.",
+                    description="The session now has a new book." + event_warning,
                     color_key="success"
                 )
                 await send_ephemeral(interaction, embed=embed)
@@ -1048,9 +1088,10 @@ def setup_admin_commands(bot):
             return
         try:
             await asyncio.to_thread(bot.api.delete_session, session_id)
+            event_warning = await _remove_events(interaction, _discussion_ids(club_data))
             embed = create_embed(
                 title="✅ Session Deleted",
-                description="The active reading session has been deleted.",
+                description="The active reading session has been deleted." + event_warning,
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -1125,10 +1166,12 @@ def setup_admin_commands(bot):
     @bot.tree.command(name="discussion_add", description="Add a discussion to the active session")
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.guild_only()
+    @app_commands.autocomplete(timezone=timezone_autocomplete)
     @app_commands.describe(
         title="Discussion title (e.g. 'Chapters 1-5')",
         date="Discussion date (YYYY-MM-DD)",
         time="Discussion start time in 24h format (HH:MM, e.g. 18:00)",
+        timezone="Time zone for the date and time (default: UTC). Search for a city, e.g. New York",
         duration="Duration in hours (default: 1)",
         location="Location (default: Discord)",
         channel="The channel containing the club (defaults to current channel)"
@@ -1138,6 +1181,7 @@ def setup_admin_commands(bot):
         title: str,
         date: str,
         time: str,
+        timezone: str = "UTC",
         duration: float = 1.0,
         location: str = "Discord",
         channel: discord.TextChannel = None
@@ -1177,6 +1221,11 @@ def setup_admin_commands(bot):
             )
             return
 
+        timezone_name = find_timezone(timezone)
+        if not timezone_name:
+            await send_ephemeral(interaction, _INVALID_TIMEZONE)
+            return
+
         if duration <= 0:
             await send_ephemeral(interaction,
                 "❌ Duration must be greater than 0.",
@@ -1186,7 +1235,7 @@ def setup_admin_commands(bot):
 
         session_id = club_data["active_session"]["id"]
         resolved_location = location.strip() if location and location.strip() else "Discord"
-        scheduled_at = parse_scheduled_at(date, time)
+        scheduled_at = parse_scheduled_at(date, time, timezone_name)
         new_discussion = {"title": title.strip(), "scheduled_at": scheduled_at, "location": resolved_location}
 
         try:
@@ -1223,7 +1272,7 @@ def setup_admin_commands(bot):
             report_error(e, command="discussion_add", guild_id=guild_id)
             event_warning = "\n⚠️ Discussion saved, but Discord couldn't create the event. Try `/discussion_sync` in a few minutes."
 
-        description = f"Added **{title}** on {date} at {time} ({resolved_location})"
+        description = f"Added **{title}** for {to_discord_timestamp(scheduled_at)}, your local time ({resolved_location})"
         embed = create_embed(
             title="✅ Discussion Added",
             description=description + "." + event_warning,
@@ -1234,12 +1283,13 @@ def setup_admin_commands(bot):
     @bot.tree.command(name="discussion_update", description="Update an existing discussion in the active session")
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.guild_only()
-    @app_commands.autocomplete(discussion_id=discussion_autocomplete)
+    @app_commands.autocomplete(discussion_id=discussion_autocomplete, timezone=timezone_autocomplete)
     @app_commands.describe(
         discussion_id="The discussion to update (select from autocomplete)",
         title="New title",
         date="New date (YYYY-MM-DD)",
         time="New start time in 24h format (HH:MM, e.g. 18:00)",
+        timezone="Time zone for the new date or time (default: UTC). Search for a city, e.g. New York",
         location="New location",
         channel="The channel containing the club (defaults to current channel)"
     )
@@ -1249,6 +1299,7 @@ def setup_admin_commands(bot):
         title: str = None,
         date: str = None,
         time: str = None,
+        timezone: str = "UTC",
         location: str = None,
         channel: discord.TextChannel = None
     ):
@@ -1295,6 +1346,11 @@ def setup_admin_commands(bot):
                 )
                 return
 
+        timezone_name = find_timezone(timezone)
+        if not timezone_name:
+            await send_ephemeral(interaction, _INVALID_TIMEZONE)
+            return
+
         session_id = club_data["active_session"]["id"]
         try:
             session = await asyncio.to_thread(bot.api.get_session, session_id)
@@ -1309,10 +1365,10 @@ def setup_admin_commands(bot):
             return
 
         if date or time:
-            current_dt = datetime.fromisoformat(current["scheduled_at"])
+            current_dt = datetime.fromisoformat(current["scheduled_at"]).astimezone(pytz.timezone(timezone_name))
             new_date = date.strip() if date else current_dt.strftime("%Y-%m-%d")
             new_time = time.strip() if time else current_dt.strftime("%H:%M")
-            scheduled_at = parse_scheduled_at(new_date, new_time)
+            scheduled_at = parse_scheduled_at(new_date, new_time, timezone_name)
         else:
             scheduled_at = current["scheduled_at"]
 
@@ -1325,14 +1381,26 @@ def setup_admin_commands(bot):
         if resolved_location:
             updated["location"] = resolved_location
 
+        def update_event(event):
+            changes = {"name": updated["title"]}
+            if date or time:
+                start_dt = datetime.fromisoformat(scheduled_at)
+                changes["start_time"] = start_dt
+                if event.end_time:
+                    changes["end_time"] = start_dt + (event.end_time - event.start_time)
+            if location and event.entity_type is discord.EntityType.external:
+                changes["location"] = updated["location"]
+            return event.edit(**changes)
+
         try:
             await asyncio.to_thread(bot.api.update_discussion, discussion_id, {k: v for k, v in updated.items() if k != "id"})
-            description = f"Updated **{updated['title']}** scheduled for {to_discord_timestamp(updated['scheduled_at'])}"
+            event_warning = await _change_events(interaction, {discussion_id}, "update", update_event)
+            description = f"Updated **{updated['title']}** for {to_discord_timestamp(scheduled_at)}, your local time"
             if updated.get("location"):
-                description += f" at {updated['location']}"
+                description += f" ({updated['location']})"
             embed = create_embed(
                 title="✅ Discussion Updated",
-                description=description + ".",
+                description=description + "." + event_warning,
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
@@ -1385,9 +1453,10 @@ def setup_admin_commands(bot):
 
         try:
             await asyncio.to_thread(bot.api.delete_discussion, discussion_id)
+            event_warning = await _remove_events(interaction, {discussion_id})
             embed = create_embed(
                 title="✅ Discussion Deleted",
-                description="The discussion has been removed from the session.",
+                description="The discussion has been removed from the session." + event_warning,
                 color_key="success"
             )
             await send_ephemeral(interaction,embed=embed)
