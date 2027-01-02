@@ -95,8 +95,8 @@ SERVER = {"id": "888", "name": "Test Server"}
 OK = {"success": True, "message": "Done"}
 
 
-def _member(*club_ids):
-    clubs = [{**CLUB_SUMMARY, "id": club_id, "role": "owner", "joined_at": NOW} for club_id in club_ids]
+def _member(*club_ids, role="owner"):
+    clubs = [{**CLUB_SUMMARY, "id": club_id, "role": role, "joined_at": NOW} for club_id in club_ids]
     return {**MEMBER_BASE, "clubs": clubs, "shame_clubs": []}
 
 
@@ -112,7 +112,6 @@ REPLIES = {
     "GET /member": _member("club-1"),
     "POST /member": {**OK, "member": {**MEMBER_BASE, "clubs": ["club-1"]}},
     "PUT /member": {**OK, "member": MEMBER_BASE},
-    "DELETE /member": OK,
     "GET /session": SESSION,
     "POST /session": {**OK, "session": SESSION},
     "PUT /session": {**OK, "members_credited": 1},
@@ -204,7 +203,7 @@ CASES = [
     ("link_club", {"club_id": "club-1"}, {"GET /club": {**CLUB, "discord_channel": None}}, "PUT /club"),
     ("member_add", {"member": _make_user(333)}, NO_MEMBER, "POST /member"),
     ("member_add", {"member": _make_user(333)}, {"GET /member": _member("club-2")}, "PUT /member"),
-    ("member_remove", {"member": _make_user(333)}, {}, "DELETE /member"),
+    ("member_remove", {"member": _make_user(333)}, {"GET /member": _member("club-1", role="member")}, "PUT /member"),
     ("member_role", {"member": _make_user(333), "role": "admin"}, {}, "PUT /member"),
     ("session_create", {"book": "gid-1|Dune|Frank Herbert", "due_date": "2026-06-30"}, {}, "POST /session"),
     ("session_update", {"due_date": "2026-07-30", "book_title": "Emma", "book_author": "Jane Austen"}, {},
@@ -217,8 +216,7 @@ CASES = [
     ("discussion_sync", {}, {}, "GET /session"),
     ("join", {}, NO_MEMBER, "POST /member"),
     ("join", {}, {"GET /member": _member("club-2")}, "PUT /member"),
-    ("leave", {}, {}, "DELETE /member"),
-    ("leave", {}, {"GET /member": _member("club-1", "club-2")}, "PUT /member"),
+    ("leave", {}, {"GET /member": _member("club-1", role="member")}, "PUT /member"),
     ("session", {}, {}, "GET /club"),
     ("book", {}, {}, "GET /club"),
     ("due_date", {}, {}, "GET /club"),

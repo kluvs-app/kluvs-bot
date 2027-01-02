@@ -253,7 +253,7 @@ class TestMessageHandler(unittest.IsolatedAsyncioTestCase):
         self.assertIn('embed', kwargs)
         embed = kwargs['embed']
         self.assertIn("Kluvs", embed.title)
-        self.assertIn("!setup", embed.description)
+        self.assertIn("/setup", embed.description)
 
     async def test_on_guild_join_falls_back_to_first_writable_channel(self):
         """Falls back to first writable text channel when system_channel is None."""

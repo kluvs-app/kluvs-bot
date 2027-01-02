@@ -56,10 +56,10 @@ def setup_message_handlers(bot):
             title="📚 Hi! I'm Kluvs, your book club keeper!",
             description=(
                 "I help book clubs manage reading sessions, track members, and keep discussions organized.\n\n"
-                "**To get started**, run `!setup` in your book club channel and I'll walk you through everything."
+                "**To get started**, run `/setup` in your book club channel and I'll walk you through everything."
             ),
             color_key="info",
-            footer="Run !setup to register your server and create your first book club."
+            footer="Run /setup to register your server and create your first book club."
         )
         await channel.send(embed=embed)
 

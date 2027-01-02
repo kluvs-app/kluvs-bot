@@ -722,9 +722,12 @@ def setup_admin_commands(bot):
                     ephemeral=True
                 )
                 return
-            member_club_ids = [c["id"] for c in member_data.get("clubs", [])]
-            if club_data["id"] not in member_club_ids:
+            membership = next((c for c in member_data.get("clubs", []) if c["id"] == club_data["id"]), None)
+            if not membership:
                 await send_ephemeral(interaction,f"❌ **{member.display_name}** is not in this club.")
+                return
+            if membership.get("role") == "owner":
+                await send_ephemeral(interaction, f"❌ **{member.display_name}** owns this club and can't be removed.")
                 return
         except APIError as e:
             await handle_command_error(interaction, e, "look up that member")
@@ -744,7 +747,7 @@ def setup_admin_commands(bot):
             await send_ephemeral(interaction,embed=embed)
             return
         try:
-            bot.api.delete_member(member_data["id"])
+            bot.api.update_member(member_data["id"], {"remove_from_club": club_data["id"]})
             embed = create_embed(
                 title="✅ Member Removed",
                 description=f"**{member.display_name}** has been removed.",
