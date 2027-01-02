@@ -13,6 +13,14 @@ class ResourceNotFoundError(APIError):
     """Raised when the requested resource doesn't exist."""
     pass
 
+class NoClubInChannelError(ResourceNotFoundError):
+    """Raised when a Discord channel has no book club."""
+    pass
+
+class ServiceUnavailableError(APIError):
+    """Raised when the API can't be reached or is temporarily down."""
+    pass
+
 class ValidationError(APIError):
     """Raised when the API rejects the request due to invalid data."""
     pass
@@ -73,12 +81,15 @@ class BookClubAPI:
             elif status_code in (401, 403):
                 raise AuthenticationError(f"Authentication error: {error_text}") from error
             
+            elif status_code in (502, 503, 504):
+                raise ServiceUnavailableError(f"API error ({status_code}): {error_text}") from error
+
             else:
                 raise APIError(f"API error ({status_code}): {error_text}") from error
         
         elif isinstance(error, requests.exceptions.ConnectionError):
-            raise APIError(f"Connection error: Could not connect to the API. "
-                          f"Check if the server is running and the URL is correct.") from error
+            raise ServiceUnavailableError("Connection error: Could not connect to the API. "
+                                          "Check if the server is running and the URL is correct.") from error
         
         else:
             raise APIError(f"Request failed: {str(error)}") from error
@@ -257,9 +268,7 @@ class BookClubAPI:
         try:
             response = requests.get(url, headers=self.headers, params=params)
             response.raise_for_status()
-            json = response.json()
-            print(f"[DEBUG] Fetched club data: {json}")  # Debug log
-            return json
+            return response.json()
         except requests.exceptions.RequestException as e:
             self._handle_request_error(e, "club", club_id)
     
@@ -296,9 +305,7 @@ class BookClubAPI:
         try:
             response = requests.get(url, headers=self.headers, params=params)
             response.raise_for_status()
-            json = response.json()
-            print(f"[DEBUG] Fetched club data by Discord channel: {json}")  # Debug log
-            return json
+            return response.json()
         except requests.exceptions.RequestException as e:
             self._handle_request_error(e, "club", f"discord_channel:{discord_channel_id}")
     

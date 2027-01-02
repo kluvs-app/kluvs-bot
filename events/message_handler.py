@@ -2,10 +2,14 @@
 Handlers for message and member events
 """
 import asyncio
+import logging
 import random
 import discord
 from utils.constants import GREETINGS, REACTIONS, GREETING_MESSAGE_PERCENTAGE, REACT_TO_MENTION_PERCENTAGE, REACT_TO_RANDOM_PERCENTAGE
 from utils.embeds import create_embed
+from utils.monitoring import report_error
+
+logger = logging.getLogger("book_club_bot")
 
 def setup_message_handlers(bot):
     """Setup message and event handlers for the bot"""
@@ -15,18 +19,15 @@ def setup_message_handlers(bot):
         """Handle incoming messages."""
         if message.author == bot.user:
             return
-            
-        print(f"Received message: {message.content}\n\tfrom: {message.author}\n\tin: {message.channel}\n\tat: {message.guild}")
+
         msg_content = message.content.lower()
         
         # Handle mentions
         if bot.user in message.mentions:
             if random.random() < GREETING_MESSAGE_PERCENTAGE:
                 await message.channel.send(random.choice(GREETINGS))
-                print("Sent greeting message.")
             elif random.random() > REACT_TO_MENTION_PERCENTAGE:
                 await message.add_reaction(random.choice(REACTIONS))
-                print("Added reaction to message.")
                 
         # Handle keywords
         if 'together' in msg_content:
@@ -41,7 +42,7 @@ def setup_message_handlers(bot):
     @bot.event
     async def on_guild_join(guild):
         """Post a welcome embed when the bot joins a new server."""
-        print(f"Joined new guild: {guild.name} ({guild.id})")
+        logger.info("Joined a new server. [guild=%s]", guild.id)
         channel = guild.system_channel
         if channel is None:
             for c in guild.text_channels:
@@ -49,7 +50,7 @@ def setup_message_handlers(bot):
                     channel = c
                     break
         if channel is None:
-            print(f"[WARN] No writable channel found in guild {guild.id}")
+            logger.warning("No writable channel found. Welcome message not sent. [guild=%s]", guild.id)
             return
         embed = create_embed(
             title="📚 Hi! I'm Kluvs, your book club keeper!",
@@ -65,7 +66,6 @@ def setup_message_handlers(bot):
     @bot.event
     async def on_member_join(member):
         """Welcome new members."""
-        print(f"New member joined: {member.name}")
         channel = None
         try:
             clubs = await asyncio.to_thread(bot.api.get_server_clubs, str(member.guild.id))
@@ -74,7 +74,8 @@ def setup_message_handlers(bot):
                 if discord_channel_id:
                     channel = bot.get_channel(int(discord_channel_id))
         except Exception as e:
-            print(f"[ERROR] Failed to fetch clubs for guild {member.guild.id}: {e}")
+            logger.exception("Club lookup failed. New member not welcomed. [guild=%s]", member.guild.id)
+            report_error(e, event="on_member_join", guild_id=member.guild.id)
         if channel:
             greetings = ["Welcome", "Bienvenido", "Willkommen", "Bienvenue", "Bem-vindo", "Welkom", "Καλως"]
             embed = create_embed(

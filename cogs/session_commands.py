@@ -7,7 +7,7 @@ from discord import app_commands
 from utils.datetime_helpers import to_discord_timestamp
 
 from utils.embeds import create_embed
-from api.bookclub_api import ResourceNotFoundError
+from api.bookclub_api import NoClubInChannelError
 
 def setup_session_commands(bot):
     """
@@ -32,20 +32,17 @@ def setup_session_commands(bot):
         club_data = bot.api.find_club_in_channel(channel_id, guild_id)
         
         if not club_data:
-            print(f"[ERROR] No club found in channel {channel_id} for guild {guild_id}")
             # Raise an exception that the bot's error handler will catch
-            raise ResourceNotFoundError(f"No book club found in channel {channel_id}")
+            raise NoClubInChannelError(f"No book club found in channel {channel_id}")
         
         # Check if there's an active session
         if not club_data.get('active_session'):
-            print(f"[INFO] No active session for club {club_data['name']} in guild {guild_id}")
             # This isn't really an error, so we'll handle it directly with a friendly message
             await interaction.followup.send(
                 f"There is no active reading session for **{club_data['name']}** right now."
             )
             return None, None
             
-        print(f"[INFO] Found active session for club {club_data['name']} in channel {channel_id}")
         return club_data, club_data['active_session']
 
     @bot.tree.command(name="book", description="Show current book details")
@@ -84,7 +81,6 @@ def setup_session_commands(bot):
             embed.add_field(name="Edition", value=book['edition'], inline=True)
             
         await interaction.followup.send(embed=embed)
-        print(f"[SUCCESS] Sent book command response: [Server: {club_data['server_id']}, Club: {club_data['id']}]")
 
     @bot.tree.command(name="due_date", description="Show the session's due date")
     @app_commands.guild_only()
@@ -110,7 +106,6 @@ def setup_session_commands(bot):
             color_key="warning"
         )
         await interaction.followup.send(embed=embed)
-        print(f"[SUCCESS] Sent due_date command response: [Server: {club_data['server_id']}, Club: {club_data['id']}]")
 
     @bot.tree.command(name="session", description="Show current session details")
     @app_commands.guild_only()
@@ -163,7 +158,6 @@ def setup_session_commands(bot):
             footer="Keep reading! 📖"
         )
         await interaction.followup.send(embed=embed)
-        print(f"[SUCCESS] Sent session command response: [Server: {club_data['server_id']}, Club: {club_data['id']}]")
 
     @bot.tree.command(name="discussions", description="Show the session's discussion details")
     @app_commands.guild_only()
@@ -208,7 +202,6 @@ def setup_session_commands(bot):
             footer="Don't stop reading! 📖"
         )
         await interaction.followup.send(embed=embed)
-        print(f"[SUCCESS] Sent discussions command response: [Server: {club_data['server_id']}, Club: {club_data['id']}]")
     
     @bot.tree.command(name="book_summary", description="Let me provide a summary of the active book")
     @app_commands.guild_only()
@@ -238,4 +231,3 @@ def setup_session_commands(bot):
             color_key="info"
         )
         await interaction.followup.send(embed=embed)
-        print(f"[SUCCESS] Sent book summary command response: [Server: {club_data['server_id']}, Club: {club_data['id']}]")

@@ -100,6 +100,7 @@ SUPABASE_URL=your_supabase_url
 SUPABASE_KEY=your_supabase_anon_key
 KEY_OPEN_AI=your_openai_api_key
 GOOGLE_BOOKS_API_KEY=your_google_books_api_key
+SENTRY_DSN=your_sentry_dsn  # Optional: error reporting
 ```
 
 **Run:**

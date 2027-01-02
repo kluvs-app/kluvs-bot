@@ -2,27 +2,23 @@
 Core BookClubBot class, simplified to handle initialization and base setup
 """
 import os
-import json
+import sys
 import discord
 import logging
-import random
 from logging.handlers import TimedRotatingFileHandler
-from datetime import datetime
 from discord.ext import commands
 
 from config import BotConfig
 from api import BookClubAPI
 from services.openai_service import OpenAIService
-from utils.constants import GENERIC_ERRORS, RESOURCE_NOT_FOUND_MESSAGES, VALIDATION_MESSAGES, AUTH_MESSAGES, CONNECTION_MESSAGES
+from utils.errors import handle_command_error
+from utils.monitoring import init_sentry, report_error
 from events.message_handler import setup_message_handlers
 from utils.schedulers import setup_scheduled_tasks
-
-from api.bookclub_api import ResourceNotFoundError, ValidationError, AuthenticationError, APIError
 
 class BookClubBot(commands.Bot):
     """Main bot class"""
     def __init__(self):
-        print("[DEBUG] ~~~~~~~~~~~~ Initializing BookClubBot... ~~~~~~~~~~~~")
         intents = discord.Intents.all()
         super().__init__(command_prefix='!', intents=intents)
 
@@ -32,6 +28,7 @@ class BookClubBot(commands.Bot):
         
         # Load configuration
         self.config = BotConfig()
+        init_sentry(self.config.SENTRY_DSN, self.config.ENV)
         
         # Initialize services
         self.api = BookClubAPI(self.config.SUPABASE_URL, self.config.SUPABASE_KEY)
@@ -56,7 +53,7 @@ class BookClubBot(commands.Bot):
             test_guild = discord.Object(id=int(test_guild_id))
             self.tree.copy_global_to(guild=test_guild)
             await self.tree.sync(guild=test_guild)
-            print(f"✅ Commands synced to test server only: {test_guild.id}")
+            self.logger.info("Commands synced to the test server only. [guild=%s]", test_guild.id)
         else:
             await self.tree.sync()
         # ============================================================
@@ -70,7 +67,7 @@ class BookClubBot(commands.Bot):
         await self.wait_until_ready()
         for guild in self.guilds:
             nickname = guild.me.nick or guild.me.name
-            print(f"[DEBUG] ~~~~~~~~~~~~ Instance initialized as '{nickname}' ~~~~~~~~~~~~")
+            self.logger.info("Running as '%s'. [guild=%s]", nickname, guild.id)
 
     def load_cogs(self):
         """Load all command cogs"""
@@ -85,80 +82,38 @@ class BookClubBot(commands.Bot):
         setup_admin_commands(self)
         setup_member_commands(self)
 
-        print("All commands loaded")
+        self.logger.info("All commands loaded")
 
     def setup_logging(self):
-        """Set up logging with daily rotation"""
-        import logging
-        import os
-        from datetime import datetime
-        
-        # Create logs directory if it doesn't exist
+        """Log to the console and to logs/bot.log, which starts a new file every day"""
         os.makedirs('logs', exist_ok=True)
-        
-        # Configure basic logging
-        logging_format = '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-        current_date = datetime.now().strftime('%Y-%m-%d')
-        log_filename = f"logs/bot_{current_date}.log"
-        
-        # Configure file handler
-        file_handler = logging.FileHandler(log_filename)
-        file_handler.setFormatter(logging.Formatter(logging_format))
-        
-        # Configure console handler
+        formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+
+        file_handler = TimedRotatingFileHandler('logs/bot.log', when='midnight', backupCount=30, encoding='utf-8')
+        file_handler.setFormatter(formatter)
         console_handler = logging.StreamHandler()
-        console_handler.setFormatter(logging.Formatter(logging_format))
-        
-        # Get logger and configure
-        logger = logging.getLogger('book_club_bot')
-        logger.setLevel(logging.INFO)
-        logger.addHandler(file_handler)
-        logger.addHandler(console_handler)
-    
-        # Make logger available to the bot
-        self.logger = logger
+        console_handler.setFormatter(formatter)
+
+        self.logger = logging.getLogger('book_club_bot')
+        self.logger.setLevel(logging.INFO)
+        self.logger.addHandler(file_handler)
+        self.logger.addHandler(console_handler)
+        # discord.py already logs to the console
+        logging.getLogger('discord').addHandler(file_handler)
         self.logger.info("Logging system initialized")
 
-    async def on_command_error(self, interaction, error):
-        """Handle errors in application commands gracefully"""
-        self.logger.error(f"Error in command {interaction.command.name if interaction.command else 'unknown'}: {error}")
-        
-        # Select appropriate message based on error type
-        error_message = ""
-        if isinstance(error, ResourceNotFoundError):
-            error_message = random.choice(RESOURCE_NOT_FOUND_MESSAGES)
-        elif isinstance(error, ValidationError):
-            error_message = random.choice(VALIDATION_MESSAGES)
-        elif isinstance(error, AuthenticationError):
-            error_message = random.choice(AUTH_MESSAGES)
-        elif isinstance(error, APIError) and "Connection error" in str(error):
-            error_message = random.choice(CONNECTION_MESSAGES)
-        else:
-            error_message = random.choice(GENERIC_ERRORS)
-        
-        try:
-            # If response hasn't been sent yet
-            if not interaction.response.is_done():
-                await interaction.response.send_message(
-                    error_message,
-                    ephemeral=True
-                )
-            else:
-                # If response was already sent, use followup
-                await interaction.followup.send(
-                    error_message,
-                    ephemeral=True
-                )
-        except Exception as e:
-            # If responding fails, at least log it
-            self.logger.error(f"Couldn't respond to interaction error: {e}")
+    async def on_app_command_completion(self, interaction, command):
+        """Log every command that ran"""
+        self.logger.info(
+            "Command finished. [command=%s guild=%s channel=%s user=%s]",
+            command.qualified_name, interaction.guild_id, interaction.channel_id, interaction.user.id
+        )
 
-    @commands.Cog.listener()
+    async def on_command_error(self, interaction, error):
+        """Handle errors that application commands didn't handle themselves"""
+        await handle_command_error(interaction, error)
+
     async def on_error(self, event, *args, **kwargs):
         """Handle errors in events"""
-        import traceback
-        import sys
-        
-        self.logger.error(f"Error in event {event}")
-        traceback_info = traceback.format_exc()
-        self.logger.error(f"Traceback:\n{traceback_info}")
+        self.logger.exception("Event handler failed. [event=%s]", event)
+        report_error(sys.exc_info()[1], event=event)

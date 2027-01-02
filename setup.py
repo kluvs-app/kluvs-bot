@@ -16,6 +16,7 @@ setup(
         "pytz",
         "requests",
         "openai",
+        "sentry-sdk>=3.1.0",
         "coverage"
     ],
     python_requires=">=3.8",
