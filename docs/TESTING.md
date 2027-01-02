@@ -38,8 +38,6 @@ tests/
 ├── test_message_handler.py                   # Event handler tests
 ├── test_message_handler_comprehensive.py     # Comprehensive message handler tests
 ├── test_schedulers.py                        # Scheduled task tests
-├── test_schedulers_comprehensive.py          # Comprehensive scheduler tests
-├── test_openai_service.py                    # OpenAI service tests
 ├── test_config.py                            # Configuration tests
 ├── test_embeds.py                            # Embed utility tests
 ├── test_admin_commands.py                    # Admin command tests (slash commands)
@@ -168,7 +166,6 @@ Run `make coverage` to see the latest coverage report.
 
 **Good Coverage (75%+):**
 - `api/bookclub_api.py` - Main API client
-- `services/openai_service.py` - OpenAI integration
 
 ### Coverage Configuration
 See `.coveragerc` for configuration:
@@ -379,7 +376,6 @@ Location: `.github/workflows/run-tests.yml`
 
 **Required GitHub Secrets:**
 - `DEV_TOKEN` - Discord bot token (for test environment)
-- `KEY_OPEN_AI` - OpenAI API key
 - `CODECOV_TOKEN` - Codecov upload token
 
 ### Codecov Integration
@@ -429,7 +425,6 @@ Coverage reports are automatically uploaded to [codecov.io](https://codecov.io) 
    - Channel handling
 
 5. **Services**
-   - OpenAI API calls and responses (summaries, chat)
    - Retry logic and error handling
    - Book autocomplete search
 
@@ -450,7 +445,7 @@ Coverage reports are automatically uploaded to [codecov.io](https://codecov.io) 
 **We MOCK:**
 - ✅ Discord interactions (commands, messages, events)
 - ✅ HTTP requests (requests.get, requests.post, etc.)
-- ✅ External APIs (OpenAI, Supabase)
+- ✅ External APIs (Supabase)
 - ✅ Time/randomness (datetime, random)
 - ✅ File I/O operations
 

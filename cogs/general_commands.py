@@ -6,31 +6,31 @@ import os
 import aiohttp
 import discord
 
-from utils.constants import BOT_ID
+from utils.constants import BOT_ID, FAQ_SETUP_URL, FAQ_URL
 from utils.embeds import create_embed
 
 
-class BugReportModal(discord.ui.Modal, title='Report a Bug'):
+class BugReportModal(discord.ui.Modal, title='Report a bug'):
     issue_title = discord.ui.TextInput(
-        label='Issue Title',
+        label='Title',
         placeholder='Brief description of the bug',
         max_length=100
     )
     steps = discord.ui.TextInput(
-        label='Steps to Reproduce / Description',
+        label='What happened?',
         style=discord.TextStyle.paragraph,
-        placeholder='Describe the bug and steps to reproduce...',
+        placeholder='What you did, what you expected, and what happened instead',
         max_length=1000
     )
 
     async def on_submit(self, interaction: discord.Interaction):
         embed = create_embed(
-            title=f"🐛 Bug Report: {self.issue_title.value}",
+            title=f"Bug report: {self.issue_title.value}",
             description=self.steps.value,
             color_key="error"
         )
         embed.add_field(
-            name="Reported By",
+            name="Reported by",
             value=f"{interaction.user.name} (ID: {interaction.user.id})",
             inline=True
         )
@@ -51,33 +51,33 @@ class BugReportModal(discord.ui.Modal, title='Report a Bug'):
             view.add_item(discord.ui.Button(label="Go to #bug-reports", url=channel_url))
 
         await interaction.response.send_message(
-            "✅ Your bug report has been posted! Feel free to follow up in the Community Server.",
+            "Thanks for the bug report. You can follow up in the community server.",
             view=view,
             ephemeral=True
         )
 
 
-class FeedbackModal(discord.ui.Modal, title='Send Feedback'):
+class FeedbackModal(discord.ui.Modal, title='Send feedback'):
     topic = discord.ui.TextInput(
         label='Topic',
         placeholder='What is your feedback about?',
         max_length=100
     )
     feedback = discord.ui.TextInput(
-        label='Your Feedback',
+        label='Your feedback',
         style=discord.TextStyle.paragraph,
-        placeholder='Share your thoughts...',
+        placeholder='Share your thoughts',
         max_length=1000
     )
 
     async def on_submit(self, interaction: discord.Interaction):
         embed = create_embed(
-            title=f"📫 Feedback: {self.topic.value}",
+            title=f"Feedback: {self.topic.value}",
             description=self.feedback.value,
             color_key="info"
         )
         embed.add_field(
-            name="Submitted By",
+            name="Submitted by",
             value=f"{interaction.user.name} (ID: {interaction.user.id})",
             inline=True
         )
@@ -98,7 +98,7 @@ class FeedbackModal(discord.ui.Modal, title='Send Feedback'):
             view.add_item(discord.ui.Button(label="Go to #feedback", url=channel_url))
 
         await interaction.response.send_message(
-            "✅ Your feedback has been posted! Feel free to follow up  in the Community Server.",
+            "Thanks for the feedback. You can follow up in the community server.",
             view=view,
             ephemeral=True
         )
@@ -114,79 +114,82 @@ def setup_general_commands(bot):
     @bot.tree.command(name="help", description="Show help prompt")
     async def help_command(interaction: discord.Interaction):
         embed = create_embed(
-            title="🦉 Kluvs Orientation",
-            description="Welcome to Kluvs! I'm here to help you with all things about our book club.",
+            title="Getting started with Kluvs",
+            description="Welcome to Kluvs. Here's how to get going with your book club.",
             color_key="info"
         )
 
         embed.add_field(
-            name="👤 New to this server?",
-            value="Start with `/join` to join the book club, then check `/session` to see the current book.\n\nUse `/usage` for all available commands.",
+            name="New to this server?",
+            value="Use `/join` to join the book club, then `/session` to see the current book.\n\n`/usage` lists all the commands.",
             inline=False
         )
 
         embed.add_field(
-            name="👑 Server admin?",
-            value="Run `/setup` to initialize your server and create a book club.",
+            name="Server admin?",
+            value=f"Use `/setup` to create a book club. Here's a [setup guide]({FAQ_SETUP_URL}).",
             inline=False
         )
 
-        embed.set_footer(text=f"Happy reading! 📚")
+        embed.add_field(
+            name="Questions?",
+            value=f"Find answers in our [FAQ]({FAQ_URL}).",
+            inline=False
+        )
+
+        embed.set_footer(text="Happy reading.")
         await interaction.response.send_message(embed=embed)
-        print("Sent help command response.")
 
     @bot.tree.command(name="usage", description="Show all available commands")
     async def usage_command(interaction: discord.Interaction):
         embed = create_embed(
-            title="📚 Kluvs Commands",
+            title="Kluvs commands",
             description="Here are all the commands available to you.",
             color_key="info"
         )
 
         embed.add_field(
-            name="📖 Reading Commands",
+            name="Reading",
             value="• `/session` - Show all session details\n"
                   "• `/book` - Show current book details\n"
                   "• `/due_date` - Show the session's due date\n"
-                  "• `/discussions` - Show the session's discussion details\n"
-                  "• `/book_summary` - AI-generated book summary",
+                  "• `/discussions` - Show the session's discussion details",
             inline=False
         )
 
         embed.add_field(
-            name="👥 Member Commands",
+            name="Members",
             value="• `/join` - Join the book club in the current channel\n"
                   "• `/leave` - Leave the book club in the current channel",
             inline=False
         )
 
         embed.add_field(
-            name="⚙️ Admin Commands",
-            value="Server admins: use `/admin_help` for admin commands.",
+            name="Admins",
+            value="Use `/admin_help` to see the admin commands.",
             inline=False
         )
 
         embed.set_footer(text="Use / to access all commands")
         await interaction.response.send_message(embed=embed)
-        print("Sent usage command response.")
 
     @bot.tree.command(name="support", description="Get support for Kluvs")
     async def support_command(interaction: discord.Interaction):
         embed = create_embed(
-            title="🤝 Community Support",
-            description="Need help? Join our community Discord for support, answers, and updates!",
+            title="Community support",
+            description="Need help? Ask in our community server.",
             color_key="info"
         )
         view = discord.ui.View()
-        community_url = "https://discord.com/oauth2/authorize?client_id=1327910712454152275"
-        view.add_item(discord.ui.Button(label="Join Community", url=community_url))
+        community_url = "https://discord.gg/rCvpNB5pft"
+        view.add_item(discord.ui.Button(label="Join the community", url=community_url))
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
     @bot.tree.command(name="donate", description="Support the Kluvs project")
     async def donate_command(interaction: discord.Interaction):
         embed = create_embed(
-            title="☕ Support Kluvs",
-            description="Kluvs is an indie project built with love. Your support helps keep it alive and growing!\n\nEvery contribution, big or small, means the world to us. Thank you! 🙏",
+            title="Support Kluvs",
+            description="Kluvs is an indie project, and your support helps keep it running. Thank you.",
             color_key="royal"
         )
         view = discord.ui.View()
@@ -196,8 +199,8 @@ def setup_general_commands(bot):
     @bot.tree.command(name="vote", description="Vote for Kluvs on top.gg")
     async def vote_command(interaction: discord.Interaction):
         embed = create_embed(
-            title="🗳️ Vote for Kluvs",
-            description="Love using Kluvs? Show your support by voting for us on top.gg!\n\nYour vote helps more book clubs discover Kluvs. Thank you! 📚",
+            title="Vote for Kluvs",
+            description="Your vote on top.gg helps more book clubs find Kluvs. Thank you.",
             color_key="royal"
         )
         view = discord.ui.View()

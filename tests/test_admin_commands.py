@@ -2,11 +2,13 @@
 Tests for admin commands (slash command version)
 """
 import unittest
-from unittest.mock import patch, MagicMock, AsyncMock, mock_open
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch, MagicMock, AsyncMock
 import discord
 
-from cogs.admin_commands import setup_admin_commands
+from cogs.admin_commands import setup_admin_commands, timezone_autocomplete
 from api.bookclub_api import APIError, ResourceNotFoundError
+from version import __version__
 
 
 def _make_bot():
@@ -66,7 +68,21 @@ def _make_interaction(*, is_owner=True, user_id="111", channel_id="999", guild_i
     interaction.guild.id = int(guild_id)
     interaction.guild.name = "Test Server"
     interaction.guild.owner = interaction.user if is_owner else MagicMock()
+    interaction.guild.fetch_scheduled_events = AsyncMock(return_value=[])
     return interaction
+
+
+def _make_event(discussion_id):
+    """Creates a one-hour Discord event linked to a discussion."""
+    start = datetime(2026, 6, 1, 18, tzinfo=timezone.utc)
+    return MagicMock(
+        description=f"Book club discussion: Part 1\ndiscussion_id:{discussion_id}",
+        start_time=start,
+        end_time=start + timedelta(hours=1),
+        entity_type=discord.EntityType.external,
+        edit=AsyncMock(),
+        delete=AsyncMock(),
+    )
 
 
 def _club_with_admin(user_id, club_id="club-1", session_id="sess-1"):
@@ -76,7 +92,7 @@ def _club_with_admin(user_id, club_id="club-1", session_id="sess-1"):
         "name": "Test Club",
         "discord_channel": "999",
         "members": [{"discord_id": str(user_id), "role": "admin"}],
-        "active_session": {"id": session_id, "book": {"title": "Dune", "author": "Herbert"}},
+        "active_session": {"id": session_id, "book": {"id": 7, "title": "Dune", "author": "Herbert"}},
     }
 
 
@@ -100,29 +116,45 @@ class TestVersionCommand(unittest.IsolatedAsyncioTestCase):
 
     async def test_version_success(self):
         interaction = _make_interaction()
-        setup_content = 'setup(name="kluvs-bot", version="0.0.1")'
-        with patch("builtins.open", mock_open(read_data=setup_content)):
-            with patch("cogs.admin_commands.os.path.join", return_value="setup.py"):
-                with patch("cogs.admin_commands.os.path.dirname", return_value="/mock"):
-                    await self.commands["version"]["func"](interaction)
+        await self.commands["version"]["func"](interaction)
         interaction.response.send_message.assert_called_once()
-        self.assertIn("embed", interaction.response.send_message.call_args.kwargs)
+        embed = interaction.response.send_message.call_args.kwargs["embed"]
+        self.assertIn(f"v{__version__}", embed.title)
 
-    async def test_version_not_found(self):
-        interaction = _make_interaction()
-        with patch("builtins.open", mock_open(read_data="setup(name='kluvs-bot')")):
-            with patch("cogs.admin_commands.os.path.join", return_value="setup.py"):
-                with patch("cogs.admin_commands.os.path.dirname", return_value="/mock"):
-                    await self.commands["version"]["func"](interaction)
-        interaction.response.send_message.assert_called_once()
 
-    async def test_version_file_error(self):
-        interaction = _make_interaction()
-        with patch("builtins.open", side_effect=FileNotFoundError()):
-            with patch("cogs.admin_commands.os.path.join", return_value="setup.py"):
-                with patch("cogs.admin_commands.os.path.dirname", return_value="/mock"):
-                    await self.commands["version"]["func"](interaction)
-        interaction.response.send_message.assert_called_once()
+class TestConfirmation(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.bot, self.commands = _make_bot()
+
+    async def _press(self, label, user_id="111"):
+        """Runs /session_delete as user 111, then presses a button on its prompt."""
+        press = _make_interaction(user_id=user_id)
+
+        async def press_button(view):
+            button = next(item for item in view.children if item.label == label)
+            await button.callback(press)
+
+        self.bot.api.find_club_in_channel.return_value = _club_with_admin("111")
+        with patch.object(discord.ui.View, "wait", press_button):
+            await self.commands["session_delete"]["func"](_make_interaction(user_id="111"))
+        return press
+
+    async def test_confirm(self):
+        press = await self._press("Confirm")
+        self.bot.api.delete_session.assert_called_once_with("sess-1")
+        press.response.edit_message.assert_awaited_once()
+
+    async def test_cancel(self):
+        press = await self._press("Cancel")
+        self.bot.api.delete_session.assert_not_called()
+        press.response.edit_message.assert_awaited_once()
+
+    async def test_only_the_person_who_ran_the_command_can_answer(self):
+        for label in ("Confirm", "Cancel"):
+            with self.subTest(button=label):
+                press = await self._press(label, user_id="222")
+                self.assertIn("can't use this button", press.response.send_message.call_args.args[0])
+        self.bot.api.delete_session.assert_not_called()
 
 
 class TestSetupCommand(unittest.IsolatedAsyncioTestCase):
@@ -136,12 +168,14 @@ class TestSetupCommand(unittest.IsolatedAsyncioTestCase):
 
     async def test_setup_success_new_member(self):
         interaction = _make_interaction()
+        self.bot.api.get_server.side_effect = ResourceNotFoundError("server not found")
         self.bot.api.register_server.return_value = {"success": True}
         self.bot.api.find_club_in_channel.return_value = None
         self.bot.api.get_member_by_discord_id.return_value = None
         self.bot.api.create_member.return_value = {"member": {"id": 1, "name": "Test User"}}
         self.bot.api.create_club.return_value = {"success": True}
         await self.commands["setup"]["func"](interaction, club_name="My Book Club")
+        self.bot.api.register_server.assert_called_once_with("888", "Test Server")
         self.bot.api.create_club.assert_called_once()
         call_kwargs = self.bot.api.create_club.call_args[0][0]
         self.assertEqual(call_kwargs["name"], "My Book Club")
@@ -162,12 +196,12 @@ class TestSetupCommand(unittest.IsolatedAsyncioTestCase):
 
     async def test_setup_server_already_registered(self):
         interaction = _make_interaction()
-        self.bot.api.register_server.side_effect = APIError("server already registered")
+        self.bot.api.get_server.return_value = {"id": "888", "name": "Test Server"}
         self.bot.api.find_club_in_channel.return_value = None
         self.bot.api.get_member_by_discord_id.return_value = {"id": 99, "name": "Test User"}
         self.bot.api.create_club.return_value = {"success": True}
         await self.commands["setup"]["func"](interaction, club_name="Reader Club")
-        # should continue to club creation despite the error
+        self.bot.api.register_server.assert_not_called()
         self.bot.api.create_club.assert_called_once()
 
     async def test_setup_channel_collision(self):
@@ -185,14 +219,24 @@ class TestSetupCommand(unittest.IsolatedAsyncioTestCase):
     async def test_setup_register_fails(self):
         interaction = _make_interaction()
         self.bot.api.find_club_in_channel.return_value = None
+        self.bot.api.get_server.side_effect = ResourceNotFoundError("server not found")
         self.bot.api.register_server.side_effect = APIError("connection refused")
         await self.commands["setup"]["func"](interaction, club_name="Test Club")
         self.bot.api.create_club.assert_not_called()
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+
+    async def test_setup_server_lookup_fails(self):
+        interaction = _make_interaction()
+        self.bot.api.find_club_in_channel.return_value = None
+        self.bot.api.get_server.side_effect = APIError("lookup failed")
+        await self.commands["setup"]["func"](interaction, club_name="My Book Club")
+        self.bot.api.register_server.assert_not_called()
+        self.bot.api.create_club.assert_not_called()
+        self.assertIn("We couldn't register this server.", interaction.followup.send.call_args.args[0])
 
     async def test_setup_create_club_api_error(self):
         interaction = _make_interaction()
@@ -203,7 +247,7 @@ class TestSetupCommand(unittest.IsolatedAsyncioTestCase):
         await self.commands["setup"]["func"](interaction, club_name="Sci-Fi Club")
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
@@ -230,17 +274,19 @@ class TestLinkClubCommand(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="111")
         self.bot.api.get_club_by_uuid.return_value = self._make_club()
         self.bot.api.get_member_by_discord_id.return_value = self._make_caller(role="owner")
+        self.bot.api.get_server.side_effect = ResourceNotFoundError("server not found")
         self.bot.api.register_server.return_value = {"success": True}
         self.bot.api.update_club.return_value = {"success": True}
 
         await self.commands["link_club"]["func"](interaction, club_id=self.club_id)
 
+        self.bot.api.register_server.assert_called_once_with("888", "Test Server")
         self.bot.api.update_club.assert_called_once()
         call_args = self.bot.api.update_club.call_args[0]
         self.assertEqual(call_args[0], self.club_id)
         self.assertIn("discord_channel", call_args[1])
         interaction.followup.send.assert_called_once()
-        self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("can join with `/join`", interaction.followup.send.call_args.kwargs["embed"].description)
 
     async def test_link_club_success_admin(self):
         interaction = _make_interaction(user_id="111")
@@ -261,7 +307,7 @@ class TestLinkClubCommand(unittest.IsolatedAsyncioTestCase):
 
         self.bot.api.update_club.assert_not_called()
         msg = interaction.followup.send.call_args
-        self.assertIn("❌", msg.args[0] if msg.args else str(msg.kwargs))
+        self.assertIn("couldn't find that club", msg.args[0] if msg.args else str(msg.kwargs))
 
     async def test_link_club_already_linked(self):
         interaction = _make_interaction()
@@ -271,7 +317,7 @@ class TestLinkClubCommand(unittest.IsolatedAsyncioTestCase):
 
         self.bot.api.update_club.assert_not_called()
         msg = interaction.followup.send.call_args
-        self.assertIn("❌", msg.args[0] if msg.args else str(msg.kwargs))
+        self.assertIn("already linked", msg.args[0] if msg.args else str(msg.kwargs))
 
     async def test_link_club_discord_not_linked(self):
         interaction = _make_interaction()
@@ -282,7 +328,7 @@ class TestLinkClubCommand(unittest.IsolatedAsyncioTestCase):
 
         self.bot.api.update_club.assert_not_called()
         msg = interaction.followup.send.call_args
-        self.assertIn("❌", msg.args[0] if msg.args else str(msg.kwargs))
+        self.assertIn("isn't linked to a Kluvs account", msg.args[0] if msg.args else str(msg.kwargs))
 
     async def test_link_club_insufficient_role_member(self):
         interaction = _make_interaction(user_id="111")
@@ -293,7 +339,7 @@ class TestLinkClubCommand(unittest.IsolatedAsyncioTestCase):
 
         self.bot.api.update_club.assert_not_called()
         msg = interaction.followup.send.call_args
-        self.assertIn("❌", msg.args[0] if msg.args else str(msg.kwargs))
+        self.assertIn("admin or owner of that club", msg.args[0] if msg.args else str(msg.kwargs))
 
     async def test_link_club_insufficient_role_not_in_club(self):
         interaction = _make_interaction(user_id="111")
@@ -304,23 +350,24 @@ class TestLinkClubCommand(unittest.IsolatedAsyncioTestCase):
 
         self.bot.api.update_club.assert_not_called()
 
-    async def test_link_club_register_server_idempotent(self):
-        """register_server raising a duplicate error should not abort the flow."""
+    async def test_link_club_server_already_registered(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.get_club_by_uuid.return_value = self._make_club()
         self.bot.api.get_member_by_discord_id.return_value = self._make_caller(role="owner")
-        self.bot.api.register_server.side_effect = APIError("409 already exists")
+        self.bot.api.get_server.return_value = {"id": "888", "name": "Test Server"}
         self.bot.api.update_club.return_value = {"success": True}
 
         await self.commands["link_club"]["func"](interaction, club_id=self.club_id)
 
+        self.bot.api.register_server.assert_not_called()
         self.bot.api.update_club.assert_called_once()
 
     async def test_link_club_register_server_hard_fail(self):
-        """A non-duplicate register_server error should abort."""
+        """A failed registration should abort."""
         interaction = _make_interaction(user_id="111")
         self.bot.api.get_club_by_uuid.return_value = self._make_club()
         self.bot.api.get_member_by_discord_id.return_value = self._make_caller(role="owner")
+        self.bot.api.get_server.side_effect = ResourceNotFoundError("server not found")
         self.bot.api.register_server.side_effect = APIError("connection refused")
 
         await self.commands["link_club"]["func"](interaction, club_id=self.club_id)
@@ -338,7 +385,7 @@ class TestLinkClubCommand(unittest.IsolatedAsyncioTestCase):
 
         msg = interaction.followup.send.call_args
         content = msg.args[0] if msg.args else str(msg.kwargs)
-        self.assertIn("❌", content)
+        self.assertIn("We couldn't", content)
 
     async def test_link_club_fetch_api_error(self):
         interaction = _make_interaction()
@@ -355,6 +402,7 @@ class TestServerCommands(unittest.IsolatedAsyncioTestCase):
 
     async def test_server_register_success(self):
         interaction = _make_interaction()
+        self.bot.api.get_server.side_effect = ResourceNotFoundError("server not found")
         self.bot.api.register_server.return_value = {"success": True}
         await self.commands["server_register"]["func"](interaction)
         self.bot.api.register_server.assert_called_once_with("888", "Test Server")
@@ -362,13 +410,21 @@ class TestServerCommands(unittest.IsolatedAsyncioTestCase):
         interaction.followup.send.assert_called_once()
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
+    async def test_server_register_already_registered(self):
+        interaction = _make_interaction()
+        self.bot.api.get_server.return_value = {"id": "888", "name": "Test Server"}
+        await self.commands["server_register"]["func"](interaction)
+        self.bot.api.register_server.assert_not_called()
+        self.assertIn("registered", interaction.followup.send.call_args.kwargs["embed"].title)
+
     async def test_server_register_api_error(self):
         interaction = _make_interaction()
+        self.bot.api.get_server.side_effect = ResourceNotFoundError("server not found")
         self.bot.api.register_server.side_effect = APIError("connection failed")
         await self.commands["server_register"]["func"](interaction)
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
@@ -385,7 +441,7 @@ class TestServerCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["server_update"]["func"](interaction, name="New Name")
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
@@ -404,9 +460,16 @@ class TestServerCommands(unittest.IsolatedAsyncioTestCase):
             await self.commands["server_delete"]["func"](interaction)
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+
+    async def test_server_delete_with_clubs(self):
+        interaction = _make_interaction()
+        self.bot.api.delete_server.side_effect = APIError("Cannot delete server with existing clubs.")
+        with patch.object(discord.ui.View, "wait", _auto_confirm()):
+            await self.commands["server_delete"]["func"](interaction)
+        self.assertIn("/club_delete", interaction.followup.send.call_args.kwargs["embed"].description)
 
     async def test_server_delete_cancelled(self):
         interaction = _make_interaction()
@@ -442,35 +505,27 @@ class TestCanManageClubs(unittest.IsolatedAsyncioTestCase):
             "members": [{"discord_id": "111", "role": "admin"}],
         }
         await self.commands["club_create"]["func"](interaction, name="New Club")
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
+        self.assertIn("kluvs.com/faq#cant-use-admin-commands", interaction.followup.send.call_args.args[0])
 
     async def test_club_create_denied_when_no_club(self):
         interaction = _make_interaction(user_id="111", is_owner=False)
         self.bot.api.find_club_in_channel.return_value = None
         await self.commands["club_create"]["func"](interaction, name="New Club")
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
 
     async def test_club_create_denied_when_role_is_member(self):
         interaction = _make_interaction(user_id="111", is_owner=False)
         self.bot.api.find_club_in_channel.return_value = {
             "id": "club-1",
             "name": "Test Club",
-            "members": [{"discord_id": "111", "role": "member"}],
+            "members": [],
+        }
+        self.bot.api.get_member_by_discord_id.return_value = {
+            "id": 1, "clubs": [{"id": "club-1", "role": "member"}, {"id": "club-2", "role": "owner"}]
         }
         await self.commands["club_create"]["func"](interaction, name="New Club")
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
         self.bot.api.create_club.assert_not_called()
 
     async def test_club_update_allowed_for_owner(self):
@@ -502,11 +557,7 @@ class TestCanManageClubs(unittest.IsolatedAsyncioTestCase):
             "members": [],
         }
         await self.commands["club_update"]["func"](interaction, name="X")
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
         self.bot.api.update_club.assert_not_called()
 
 
@@ -523,7 +574,7 @@ class TestClubCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.api.create_club.return_value = {"success": True}
         await self.commands["club_create"]["func"](interaction, name="Sci-Fi Club")
         call_payload = self.bot.api.create_club.call_args[0][0]
-        self.assertEqual(call_payload["members"], [{"id": 1, "name": "Owner"}])
+        self.assertEqual(call_payload["owner_member_id"], 1)
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
     async def test_club_create_success_existing_member(self):
@@ -533,7 +584,7 @@ class TestClubCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.api.create_club.return_value = {"success": True}
         await self.commands["club_create"]["func"](interaction, name="Sci-Fi Club")
         call_payload = self.bot.api.create_club.call_args[0][0]
-        self.assertEqual(call_payload["members"], [{"id": 99, "name": "Alice"}])
+        self.assertEqual(call_payload["owner_member_id"], 99)
         self.bot.api.create_member.assert_not_called()
 
     async def test_club_create_channel_collision(self):
@@ -543,14 +594,10 @@ class TestClubCommands(unittest.IsolatedAsyncioTestCase):
             "members": [{"discord_id": "111", "role": "owner"}],
         }
         await self.commands["club_create"]["func"](interaction, name="New Club")
+        self.assertIn("already has a book club", interaction.followup.send.call_args.args[0])
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("already hosting", interaction.followup.send.call_args.args[0])
+            self.assertIn("already has a book club", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
         self.bot.api.create_club.assert_not_called()
@@ -558,11 +605,7 @@ class TestClubCommands(unittest.IsolatedAsyncioTestCase):
     async def test_club_create_empty_name(self):
         interaction = _make_interaction(user_id="111")
         await self.commands["club_create"]["func"](interaction, name="")
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("Enter a name", interaction.followup.send.call_args.args[0])
         self.bot.api.create_club.assert_not_called()
 
     async def test_club_create_api_error(self):
@@ -573,7 +616,7 @@ class TestClubCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["club_create"]["func"](interaction, name="Sci-Fi Club")
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
@@ -599,33 +642,21 @@ class TestClubCommands(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["club_update"]["func"](interaction)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("Enter a new name", interaction.followup.send.call_args.args[0])
         self.bot.api.update_club.assert_not_called()
 
     async def test_club_update_permission_denied(self):
         interaction = _make_interaction(user_id="999", is_owner=False)
         self.bot.api.find_club_in_channel.return_value = None
         await self.commands["club_update"]["func"](interaction, name="X")
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
         self.bot.api.update_club.assert_not_called()
 
     async def test_club_update_no_club_in_channel(self):
         interaction = _make_interaction(user_id="111", is_owner=True)
         self.bot.api.find_club_in_channel.return_value = None
         await self.commands["club_update"]["func"](interaction, name="X")
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("no book club", interaction.followup.send.call_args.args[0])
 
     async def test_club_update_api_error(self):
         interaction = _make_interaction(user_id="111")
@@ -634,7 +665,7 @@ class TestClubCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["club_update"]["func"](interaction, name="New Name")
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
@@ -642,22 +673,14 @@ class TestClubCommands(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="999", is_owner=False)
         self.bot.api.find_club_in_channel.return_value = None
         await self.commands["club_delete"]["func"](interaction)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
         self.bot.api.delete_club.assert_not_called()
 
     async def test_club_delete_no_club(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = None
         await self.commands["club_delete"]["func"](interaction)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("no book club", interaction.followup.send.call_args.args[0])
         self.bot.api.delete_club.assert_not_called()
 
     async def test_club_delete_cancelled(self):
@@ -689,7 +712,7 @@ class TestClubCommands(unittest.IsolatedAsyncioTestCase):
             await self.commands["club_delete"]["func"](interaction)
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
@@ -707,14 +730,10 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         new_member = MagicMock()
         new_member.id = 222
         new_member.display_name = "Alice"
-        new_member.name = "alice_handle"
-        new_member.display_avatar.url = "https://discord.com/avatar/222"
         await self.commands["member_add"]["func"](interaction, member=new_member)
-        call_args = self.bot.api.create_member.call_args[0][0]
-        self.assertEqual(call_args["name"], "Alice")
-        self.assertEqual(call_args["discord_id"], "222")
-        self.assertEqual(call_args["handle"], "alice_handle")
-        self.assertEqual(call_args["clubs"], ["club-1"])
+        self.bot.api.create_member.assert_called_once_with(
+            {"name": "Alice", "discord_id": "222", "clubs": ["club-1"]}
+        )
 
     async def test_member_add_already_in_club(self):
         interaction = _make_interaction(user_id="111")
@@ -748,7 +767,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         new_member.display_name = "Alice"
         await self.commands["member_add"]["func"](interaction, member=new_member)
         self.bot.api.update_member.assert_called_once_with(
-            99, {"clubs": ["club-other", "club-1"]}
+            99, {"add_to_club": "club-1"}
         )
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
@@ -758,11 +777,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         new_member = MagicMock()
         new_member.id = 222
         await self.commands["member_add"]["func"](interaction, member=new_member)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
         self.bot.api.create_member.assert_not_called()
 
     async def test_member_add_no_club(self):
@@ -771,11 +786,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         new_member = MagicMock()
         new_member.id = 222
         await self.commands["member_add"]["func"](interaction, member=new_member)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("no book club", interaction.followup.send.call_args.args[0])
         self.bot.api.create_member.assert_not_called()
 
     async def test_member_add_api_error(self):
@@ -789,7 +800,7 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["member_add"]["func"](interaction, member=new_member)
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
@@ -797,13 +808,13 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         self.bot.api.get_member_by_discord_id.return_value = {"id": 42, "clubs": [{"id": "club-1"}]}
-        self.bot.api.delete_member.side_effect = APIError("delete failed")
+        self.bot.api.update_member.side_effect = APIError("delete failed")
 
         with patch.object(discord.ui.View, "wait", _auto_confirm()):
             member = MagicMock()
             member.id = 42
             await self.commands["member_remove"]["func"](interaction, member=member)
-        self.assertIn("❌", interaction.followup.send.call_args_list[-1].args[0])
+        self.assertIn("We couldn't", interaction.followup.send.call_args_list[-1].args[0])
 
     async def test_member_remove_permission_denied(self):
         interaction = _make_interaction(user_id="999", is_owner=False)
@@ -811,12 +822,8 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         member = MagicMock()
         member.id = 42
         await self.commands["member_remove"]["func"](interaction, member=member)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.delete_member.assert_not_called()
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_member.assert_not_called()
 
     async def test_member_remove_no_club(self):
         interaction = _make_interaction(user_id="111")
@@ -824,12 +831,8 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         member = MagicMock()
         member.id = 42
         await self.commands["member_remove"]["func"](interaction, member=member)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.delete_member.assert_not_called()
+        self.assertIn("no book club", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_member.assert_not_called()
 
     async def test_member_remove_not_in_club(self):
         interaction = _make_interaction(user_id="111")
@@ -838,12 +841,8 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         member = MagicMock()
         member.id = 42
         await self.commands["member_remove"]["func"](interaction, member=member)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.delete_member.assert_not_called()
+        self.assertIn("isn't in this club", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_member.assert_not_called()
 
     async def test_member_remove_not_found(self):
         interaction = _make_interaction(user_id="111")
@@ -854,10 +853,10 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["member_remove"]["func"](interaction, member=member)
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.delete_member.assert_not_called()
+        self.bot.api.update_member.assert_not_called()
 
     async def test_member_remove_cancelled(self):
         interaction = _make_interaction(user_id="111")
@@ -867,20 +866,30 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
             member = MagicMock()
             member.id = 42
             await self.commands["member_remove"]["func"](interaction, member=member)
-        self.bot.api.delete_member.assert_not_called()
+        self.bot.api.update_member.assert_not_called()
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
     async def test_member_remove_success(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         self.bot.api.get_member_by_discord_id.return_value = {"id": 42, "clubs": [{"id": "club-1"}]}
-        self.bot.api.delete_member.return_value = {"success": True}
+        self.bot.api.update_member.return_value = {"success": True}
         with patch.object(discord.ui.View, "wait", _auto_confirm()):
             member = MagicMock()
             member.id = 42
             await self.commands["member_remove"]["func"](interaction, member=member)
-        self.bot.api.delete_member.assert_called_once_with(42)
-        self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.bot.api.update_member.assert_called_once_with(42, {"remove_from_club": "club-1"})
+        self.assertIn("can use `/join` again", interaction.followup.send.call_args.kwargs["embed"].description)
+
+    async def test_member_remove_owner(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.get_member_by_discord_id.return_value = {"id": 42, "clubs": [{"id": "club-1", "role": "owner"}]}
+        member = MagicMock()
+        member.id = 42
+        await self.commands["member_remove"]["func"](interaction, member=member)
+        self.assertIn("owns this club", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_member.assert_not_called()
 
     async def test_member_role_success(self):
         interaction = _make_interaction(user_id="111")
@@ -895,17 +904,22 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
+    async def test_member_role_not_on_kluvs(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.get_member_by_discord_id.return_value = None
+        member = MagicMock(id=222, display_name="Alice")
+        await self.commands["member_role"]["func"](interaction, member=member, role="admin")
+        self.assertIn("isn't on Kluvs yet", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_member.assert_not_called()
+
     async def test_member_role_no_club(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = None
         member = MagicMock()
         member.id = 42
         await self.commands["member_role"]["func"](interaction, member=member, role="member")
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("no book club", interaction.followup.send.call_args.args[0])
         self.bot.api.update_member.assert_not_called()
 
     async def test_member_role_api_error(self):
@@ -917,38 +931,41 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["member_role"]["func"](interaction, member=member, role="member")
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
 
+def _search_result(title="Dune", authors=("Frank Herbert",), book_id=None, hardcover_book_id=None, google_volume_id=None):
+    return {
+        "title": title,
+        "authors": list(authors),
+        "book_id": book_id,
+        "hardcover_book_id": hardcover_book_id,
+        "google_volume_id": google_volume_id,
+    }
+
+
 class TestBookAutocomplete(unittest.IsolatedAsyncioTestCase):
     async def test_book_autocomplete_success(self):
-        """Test autocomplete returns formatted choices"""
+        """Test autocomplete returns a choice for each ID type"""
         interaction = AsyncMock()
         interaction.client = MagicMock()
         interaction.client.api = AsyncMock()
         interaction.client.api.search_books.return_value = [
-            {
-                "external_google_id": "abc123",
-                "title": "Dune",
-                "author": "Frank Herbert"
-            },
-            {
-                "external_google_id": "def456",
-                "title": "Foundation",
-                "author": "Isaac Asimov"
-            }
+            _search_result(book_id=42, hardcover_book_id=312460),
+            _search_result("Foundation", ["Isaac Asimov"], hardcover_book_id=7),
+            _search_result("Good Omens", ["Terry Pratchett", "Neil Gaiman"], google_volume_id="abc_12-3"),
         ]
 
         from cogs.admin_commands import book_autocomplete
         choices = await book_autocomplete(interaction, "dun")
 
-        self.assertEqual(len(choices), 2)
-        self.assertEqual(choices[0].name, "Dune — Frank Herbert")
-        self.assertEqual(choices[0].value, "abc123|Dune|Frank Herbert")
-        self.assertEqual(choices[1].name, "Foundation — Isaac Asimov")
-        self.assertEqual(choices[1].value, "def456|Foundation|Isaac Asimov")
+        self.assertEqual([(c.name, c.value) for c in choices], [
+            ("Dune — Frank Herbert", "kluvs:42"),
+            ("Foundation — Isaac Asimov", "hardcover:7"),
+            ("Good Omens — Terry Pratchett, Neil Gaiman", "google:abc_12-3"),
+        ])
 
     async def test_book_autocomplete_min_query_length(self):
         """Test autocomplete requires at least 2 characters"""
@@ -980,7 +997,7 @@ class TestBookAutocomplete(unittest.IsolatedAsyncioTestCase):
         interaction.client = MagicMock()
         interaction.client.api = AsyncMock()
         # Return 30 books
-        books = [{"external_google_id": f"id{i}", "title": f"Book {i}", "author": f"Author {i}"} for i in range(30)]
+        books = [_search_result(f"Book {i}", hardcover_book_id=i + 1) for i in range(30)]
         interaction.client.api.search_books.return_value = books
 
         from cogs.admin_commands import book_autocomplete
@@ -988,66 +1005,91 @@ class TestBookAutocomplete(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(choices), 25)
 
-    async def test_book_autocomplete_value_truncation(self):
-        """Test autocomplete value is truncated if needed for Discord's 100-char limit"""
+    async def test_book_autocomplete_name_truncation(self):
+        """Test autocomplete name is truncated to Discord's 100-char limit"""
         interaction = AsyncMock()
         interaction.client = MagicMock()
         interaction.client.api = AsyncMock()
-        # Long title and author that would exceed 100 chars
         interaction.client.api.search_books.return_value = [
-            {
-                "external_google_id": "short_id",
-                "title": "A" * 80,  # Very long title
-                "author": "B" * 40  # Long author
-            }
+            _search_result("A" * 80, ["B" * 40], hardcover_book_id=7)
         ]
 
         from cogs.admin_commands import book_autocomplete
         choices = await book_autocomplete(interaction, "test")
 
         self.assertEqual(len(choices), 1)
-        self.assertLessEqual(len(choices[0].value), 100)
+        self.assertEqual(len(choices[0].name), 100)
+        self.assertEqual(choices[0].value, "hardcover:7")
 
 
 class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.bot, self.commands = _make_bot()
         self.club = _club_with_admin("111")
+        self.club_without_session = {**self.club, "active_session": None}
 
     async def test_session_create_success(self):
+        cases = [
+            ("kluvs:42", None),
+            ("hardcover:312460", {"hardcover_book_id": 312460}),
+            ("google:abc_12-3", {"google_volume_id": "abc_12-3"}),
+        ]
+        for book, import_args in cases:
+            with self.subTest(book=book):
+                interaction = _make_interaction(user_id="111")
+                self.bot.api.find_club_in_channel.return_value = self.club_without_session
+                self.bot.api.import_book = AsyncMock(return_value={"book": {"id": 42}})
+                self.bot.api.create_session.reset_mock()
+                self.bot.api.create_session.return_value = {"success": True}
+                await self.commands["session_create"]["func"](
+                    interaction,
+                    book=book,
+                    due_date="2026-06-15"
+                )
+                if import_args is None:
+                    self.bot.api.import_book.assert_not_called()
+                else:
+                    self.bot.api.import_book.assert_awaited_once_with(**import_args)
+                self.bot.api.create_session.assert_called_once_with({
+                    "club_id": "club-1",
+                    "book_id": 42,
+                    "due_date": "2026-06-15",
+                })
+
+    async def test_session_create_without_due_date(self):
         interaction = _make_interaction(user_id="111")
-        self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.search_books = AsyncMock(return_value=[{"external_google_id": "gid-123", "title": "Dune", "author": "Frank Herbert"}])
-        self.bot.api.register_book = AsyncMock(return_value={"id": 42, "title": "Dune", "author": "Frank Herbert"})
-        self.bot.api.create_session.return_value = {"success": True}
-        await self.commands["session_create"]["func"](
-            interaction,
-            book="gid-123|Dune|Frank Herbert",
-            due_date="2026-06-15"
-        )
-        # Check that register_book was called with the right positional args and external_google_id
-        call_args = self.bot.api.register_book.call_args
-        self.assertEqual(call_args[0], ("Dune", "Frank Herbert"))  # positional args
-        self.assertEqual(call_args[1]["external_google_id"], "gid-123")
-        self.bot.api.create_session.assert_called_once_with({
-            "club_id": "club-1",
-            "book_id": 42,
-            "due_date": "2026-06-15",
-        })
+        self.bot.api.find_club_in_channel.return_value = self.club_without_session
+        await self.commands["session_create"]["func"](interaction, book="kluvs:42")
+        self.bot.api.create_session.assert_called_once_with({"club_id": "club-1", "book_id": 42})
+        self.assertIn("no due date", interaction.followup.send.call_args.kwargs["embed"].description)
+
+    async def test_session_create_import_fails(self):
+        cases = [
+            (ResourceNotFoundError("not found"), "couldn't find that book"),
+            (APIError("unavailable"), "We couldn't add that book, so no session was created."),
+        ]
+        for error, message in cases:
+            with self.subTest(message=message):
+                interaction = _make_interaction(user_id="111")
+                self.bot.api.find_club_in_channel.return_value = self.club_without_session
+                self.bot.api.import_book = AsyncMock(side_effect=error)
+                await self.commands["session_create"]["func"](
+                    interaction,
+                    book="hardcover:312460",
+                    due_date="2026-06-15"
+                )
+                self.assertIn(message, interaction.followup.send.call_args.args[0])
+                self.bot.api.create_session.assert_not_called()
 
     async def test_session_create_permission_denied(self):
         interaction = _make_interaction(user_id="999", is_owner=False)
-        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.find_club_in_channel.return_value = self.club_without_session
         await self.commands["session_create"]["func"](
             interaction,
-            book="gid-123|Dune|Herbert",
+            book="kluvs:42",
             due_date="2026-06-15"
         )
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
         self.bot.api.create_session.assert_not_called()
 
     async def test_session_create_no_club(self):
@@ -1056,44 +1098,55 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(APIError):
             await self.commands["session_create"]["func"](
                 interaction,
-                book="gid-123|Dune|Herbert",
+                book="kluvs:42",
                 due_date="2026-06-15"
             )
         self.bot.api.create_session.assert_not_called()
 
     async def test_session_create_api_error(self):
         interaction = _make_interaction(user_id="111")
-        self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.search_books = AsyncMock(return_value=[{"external_google_id": "gid-123", "title": "Dune", "author": "Frank Herbert"}])
-        self.bot.api.register_book = AsyncMock(return_value={"id": 42, "title": "Dune", "author": "Frank Herbert"})
+        self.bot.api.find_club_in_channel.return_value = self.club_without_session
         self.bot.api.create_session.side_effect = APIError("failed")
         with self.assertRaises(APIError):
             await self.commands["session_create"]["func"](
                 interaction,
-                book="gid-123|Dune|Frank Herbert",
+                book="kluvs:42",
                 due_date="2026-06-15"
             )
 
     async def test_session_create_invalid_date_format(self):
         interaction = _make_interaction(user_id="111")
-        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.find_club_in_channel.return_value = self.club_without_session
         await self.commands["session_create"]["func"](
             interaction,
-            book="gid-123|Dune|Frank Herbert",
+            book="kluvs:42",
             due_date="2026/06/15"  # Wrong format
         )
-        self.assertIn("❌ Due date must be in **YYYY-MM-DD** format", interaction.followup.send.call_args.args[0])
+        self.assertIn("Enter the due date", interaction.followup.send.call_args.args[0])
         self.bot.api.create_session.assert_not_called()
 
     async def test_session_create_invalid_book_format(self):
+        self.bot.api.find_club_in_channel.return_value = self.club_without_session
+        self.bot.api.import_book = AsyncMock()
+        for book in ["Dune", "kluvs:", "kluvs:abc", "hardcover:12x", "google:", "google:a b", "other:1"]:
+            with self.subTest(book=book):
+                interaction = _make_interaction(user_id="111")
+                await self.commands["session_create"]["func"](
+                    interaction,
+                    book=book,
+                    due_date="2026-06-15"
+                )
+                self.assertIn("don't recognize that book", interaction.followup.send.call_args.args[0])
+        self.bot.api.import_book.assert_not_called()
+        self.bot.api.create_session.assert_not_called()
+
+    async def test_session_create_with_active_session(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
-        await self.commands["session_create"]["func"](
-            interaction,
-            book="invalid",  # Missing pipes
-            due_date="2026-06-15"
-        )
-        self.assertIn("❌ Invalid book selection", interaction.followup.send.call_args.args[0])
+        self.bot.api.import_book = AsyncMock()
+        await self.commands["session_create"]["func"](interaction, book="hardcover:7", due_date="2026-06-15")
+        self.assertIn("already has an active session", interaction.followup.send.call_args.args[0])
+        self.bot.api.import_book.assert_not_called()
         self.bot.api.create_session.assert_not_called()
 
     async def test_session_update_due_date(self):
@@ -1103,37 +1156,82 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["session_update"]["func"](interaction, due_date="2026-06-01")
         self.bot.api.update_session.assert_called_once_with("sess-1", {"due_date": "2026-06-01"})
 
-    async def test_session_update_book_fields(self):
+    async def _change_book(self, book, wait=None, **kwargs):
+        """Runs /session_update with a book on a session that has a due date."""
         interaction = _make_interaction(user_id="111")
-        self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.update_session.return_value = {"success": True}
-        await self.commands["session_update"]["func"](
-            interaction, book_title="Foundation", book_author="Asimov"
-        )
-        self.bot.api.update_session.assert_called_once_with(
-            "sess-1", {"book": {"title": "Foundation", "author": "Asimov"}}
-        )
+        club = _club_with_admin("111")
+        club["active_session"]["due_date"] = "2026-06-15"
+        self.bot.api.find_club_in_channel.return_value = club
+        with patch.object(discord.ui.View, "wait", wait or _auto_confirm()):
+            await self.commands["session_update"]["func"](interaction, book=book, **kwargs)
+        return interaction
+
+    async def test_session_update_book(self):
+        """Changing the book replaces the session, importing the book if needed."""
+        cases = [
+            ("kluvs:42", {}, "2026-06-15"),
+            ("hardcover:312460", {}, "2026-06-15"),
+            ("google:abc_12-3", {"due_date": "2026-07-01"}, "2026-07-01"),
+        ]
+        for book, kwargs, due_date in cases:
+            with self.subTest(book=book):
+                self.bot.api.import_book = AsyncMock(return_value={"book": {"id": 42}})
+                self.bot.api.create_session.reset_mock()
+                await self._change_book(book, **kwargs)
+                session_data = dict(self.bot.api.create_session.call_args.args[0])
+                self.assertNotIn(session_data.pop("id"), (None, "", "sess-1"))
+                self.assertEqual(session_data, {
+                    "club_id": "club-1",
+                    "book_id": 42,
+                    "replaces_session_id": "sess-1",
+                    "due_date": due_date,
+                })
+                self.assertEqual(self.bot.api.import_book.await_count, 0 if book == "kluvs:42" else 1)
+        self.bot.api.update_session.assert_not_called()
+
+    async def test_session_update_book_cancelled(self):
+        self.bot.api.import_book = AsyncMock()
+        await self._change_book("hardcover:312460", wait=_no_confirm())
+        self.bot.api.import_book.assert_not_called()
+        self.bot.api.create_session.assert_not_called()
+
+    async def test_session_update_same_book(self):
+        """Picking the current book never replaces the session."""
+        self.bot.api.import_book = AsyncMock(return_value={"book": {"id": 7}})
+        for book in ["kluvs:7", "hardcover:312460"]:
+            with self.subTest(book=book):
+                interaction = await self._change_book(book)
+                self.assertIn("already the current book", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_session.assert_not_called()
+
+        await self._change_book("kluvs:7", due_date="2026-07-01")
+        self.bot.api.update_session.assert_called_once_with("sess-1", {"due_date": "2026-07-01"})
+        self.bot.api.create_session.assert_not_called()
+
+    async def test_session_update_book_errors(self):
+        self.bot.api.import_book = AsyncMock(side_effect=APIError("unavailable"))
+        interaction = await self._change_book("hardcover:312460")
+        self.assertIn("the session wasn't changed", interaction.followup.send.call_args.args[0])
+        interaction = await self._change_book("Dune")
+        self.assertIn("don't recognize that book", interaction.followup.send.call_args.args[0])
+        self.bot.api.create_session.assert_not_called()
+
+        self.bot.api.create_session.side_effect = APIError("replace failed")
+        interaction = await self._change_book("kluvs:42")
+        self.assertIn("We couldn't update the session.", interaction.followup.send.call_args.args[0])
 
     async def test_session_update_no_args(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["session_update"]["func"](interaction)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("Enter a due date", interaction.followup.send.call_args.args[0])
         self.bot.api.update_session.assert_not_called()
 
     async def test_session_update_permission_denied(self):
         interaction = _make_interaction(user_id="999", is_owner=False)
         self.bot.api.find_club_in_channel.return_value = None
         await self.commands["session_update"]["func"](interaction, due_date="2026-06-01")
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
         self.bot.api.update_session.assert_not_called()
 
     async def test_session_update_no_session(self):
@@ -1142,11 +1240,7 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         club_no_session["active_session"] = None
         self.bot.api.find_club_in_channel.return_value = club_no_session
         await self.commands["session_update"]["func"](interaction, due_date="2026-06-01")
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("no active session", interaction.followup.send.call_args.args[0])
         self.bot.api.update_session.assert_not_called()
 
     async def test_session_update_api_error(self):
@@ -1156,7 +1250,7 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["session_update"]["func"](interaction, due_date="2026-06-01")
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
@@ -1167,17 +1261,13 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(discord.ui.View, "wait", _auto_confirm()):
             await self.commands["session_delete"]["func"](interaction)
-        self.assertIn("❌", interaction.followup.send.call_args_list[-1].args[0])
+        self.assertIn("We couldn't", interaction.followup.send.call_args_list[-1].args[0])
 
     async def test_session_delete_permission_denied(self):
         interaction = _make_interaction(user_id="999", is_owner=False)
         self.bot.api.find_club_in_channel.return_value = None
         await self.commands["session_delete"]["func"](interaction)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
         self.bot.api.delete_session.assert_not_called()
 
     async def test_session_delete_no_session(self):
@@ -1186,11 +1276,7 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         club_no_session["active_session"] = None
         self.bot.api.find_club_in_channel.return_value = club_no_session
         await self.commands["session_delete"]["func"](interaction)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("no active session", interaction.followup.send.call_args.args[0])
         self.bot.api.delete_session.assert_not_called()
 
     async def test_session_delete_cancelled(self):
@@ -1212,7 +1298,116 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         with patch.object(discord.ui.View, "wait", _auto_confirm()):
             await self.commands["session_delete"]["func"](interaction)
         self.bot.api.delete_session.assert_called_once_with("sess-1")
+        prompt, reply = interaction.followup.send.call_args_list
+        self.assertIn("**Dune**", str(prompt))
+        self.assertIn("**Dune**", reply.kwargs["embed"].description)
+
+    # ── session_finish tests ──────────────────────────────────────────────────
+
+    def _club_with_members(self, user_id="111"):
+        """Club whose active session has members with explicit is_reading flags."""
+        return {
+            "id": "club-1",
+            "name": "Test Club",
+            "discord_channel": "999",
+            "members": [{"discord_id": str(user_id), "role": "admin"}],
+            "active_session": {
+                "id": "sess-1",
+                "book": {"title": "Dune"},
+                "members": [
+                    {"member_id": 1, "is_reading": True},
+                    {"member_id": 2, "is_reading": False},
+                    {"member_id": 3, "is_reading": True},
+                ],
+            },
+        }
+
+    async def test_session_finish_success(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self._club_with_members()
+        self.bot.api.finish_session.return_value = {
+            "success": True,
+            "members_credited": 2,
+        }
+        with patch.object(discord.ui.View, "wait", _auto_confirm()):
+            await self.commands["session_finish"]["func"](interaction)
+        self.bot.api.finish_session.assert_called_once_with("sess-1")
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+
+    async def test_session_finish_permission_denied(self):
+        interaction = _make_interaction(user_id="999", is_owner=False)
+        self.bot.api.find_club_in_channel.return_value = self.club
+        await self.commands["session_finish"]["func"](interaction)
+        self.bot.api.finish_session.assert_not_called()
+        last_call = interaction.followup.send.call_args
+        self.assertIn("club admin or owner", last_call.args[0] if last_call.args else "")
+
+    async def test_session_finish_no_session(self):
+        interaction = _make_interaction(user_id="111")
+        club_no_session = dict(self.club)
+        club_no_session["active_session"] = None
+        self.bot.api.find_club_in_channel.return_value = club_no_session
+        await self.commands["session_finish"]["func"](interaction)
+        self.bot.api.finish_session.assert_not_called()
+        if interaction.followup.send.call_args.args:
+            self.assertIn("no active session", interaction.followup.send.call_args.args[0])
+
+    async def test_session_finish_club_lookup_api_error(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.side_effect = APIError("network failure")
+        await self.commands["session_finish"]["func"](interaction)
+        self.bot.api.finish_session.assert_not_called()
+        if interaction.followup.send.call_args.args:
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
+
+    async def test_session_finish_cancelled(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self._club_with_members()
+        with patch.object(discord.ui.View, "wait", _no_confirm()):
+            await self.commands["session_finish"]["func"](interaction)
+        self.bot.api.finish_session.assert_not_called()
+
+    async def test_session_finish_already_finished_error(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self._club_with_members()
+        self.bot.api.finish_session.side_effect = APIError("Session is already finished")
+        with patch.object(discord.ui.View, "wait", _auto_confirm()):
+            await self.commands["session_finish"]["func"](interaction)
+        last_msg = interaction.followup.send.call_args_list[-1].args[0]
+        self.assertIn("already finished", last_msg.lower())
+
+    async def test_session_finish_generic_api_error(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self._club_with_members()
+        self.bot.api.finish_session.side_effect = APIError("unexpected server error")
+        with patch.object(discord.ui.View, "wait", _auto_confirm()):
+            await self.commands["session_finish"]["func"](interaction)
+        last_msg = interaction.followup.send.call_args_list[-1].args[0]
+        self.assertIn("We couldn't", last_msg)
+
+    async def test_session_finish_reading_count_uses_true_default(self):
+        """Members missing is_reading default to True (matches DB column DEFAULT true)."""
+        interaction = _make_interaction(user_id="111")
+        club = self._club_with_members()
+        # Add a member with no is_reading field — DB defaults it to true, so count it
+        club["active_session"]["members"].append({"member_id": 4})
+        self.bot.api.find_club_in_channel.return_value = club
+        self.bot.api.finish_session.return_value = {"success": True, "members_credited": 3}
+
+        captured_prompt = []
+
+        async def capture_wait(self_view):
+            call_args = interaction.followup.send.call_args
+            if call_args and call_args.args:
+                captured_prompt.append(call_args.args[0])
+            self_view.confirmed = True
+
+        with patch.object(discord.ui.View, "wait", capture_wait):
+            await self.commands["session_finish"]["func"](interaction)
+
+        # 2 explicit True + 1 missing field (defaults True) = 3 in the prompt
+        self.assertTrue(any("3 member" in p for p in captured_prompt),
+                        f"Expected '3 member' in prompt, got: {captured_prompt}")
 
 
 class TestAdminHelpCommand(unittest.IsolatedAsyncioTestCase):
@@ -1223,7 +1418,7 @@ class TestAdminHelpCommand(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(is_owner=False, user_id="999")
         self.bot.api.find_club_in_channel.return_value = None
         await self.commands["admin_help"]["func"](interaction)
-        self.assertIn("❌", interaction.response.send_message.call_args.args[0])
+        self.assertIn("club admin or owner", interaction.response.send_message.call_args.args[0])
 
     async def test_help_allowed_for_guild_owner(self):
         interaction = _make_interaction(is_owner=True)
@@ -1231,7 +1426,7 @@ class TestAdminHelpCommand(unittest.IsolatedAsyncioTestCase):
         interaction.response.send_message.assert_called_once()
         self.assertIn("embed", interaction.response.send_message.call_args.kwargs)
         embed = interaction.response.send_message.call_args.kwargs["embed"]
-        self.assertIn("Admin Commands", embed.title)
+        self.assertIn("Admin commands", embed.title)
 
     async def test_help_allowed_for_guild_admin_perms(self):
         interaction = _make_interaction(is_owner=False, user_id="222", has_admin_perms=True)
@@ -1243,7 +1438,9 @@ class TestAdminHelpCommand(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(is_owner=False, user_id="111")
         club = _club_with_admin("111")
         self.bot.api.find_club_in_channel.return_value = club
+        self.bot.api.get_member_by_discord_id.return_value = {"id": 1, "clubs": [{"id": "club-1", "role": "admin"}]}
         await self.commands["admin_help"]["func"](interaction)
+        self.bot.api.get_member_by_discord_id.assert_called_once_with("111")
         interaction.response.send_message.assert_called_once()
         self.assertIn("embed", interaction.response.send_message.call_args.kwargs)
 
@@ -1251,92 +1448,19 @@ class TestAdminHelpCommand(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(is_owner=False, user_id="999", has_admin_perms=False)
         self.bot.api.find_club_in_channel.return_value = None
         await self.commands["admin_help"]["func"](interaction)
-        self.assertIn("❌", interaction.response.send_message.call_args.args[0])
-
-    @patch("builtins.open", new_callable=MagicMock)
-    @patch("re.search")
-    async def test_version_success(self, mock_search, mock_open):
-        """Test version command displays version."""
-        interaction = _make_interaction()
-        mock_match = MagicMock()
-        mock_match.group.return_value = "1.0.0"
-        mock_search.return_value = mock_match
-
-        mock_file_handle = MagicMock()
-        mock_file_handle.read.return_value = 'version = "1.0.0"'
-        mock_open.return_value.__enter__.return_value = mock_file_handle
-
-        await self.commands["version"]["func"](interaction)
-
-        interaction.response.send_message.assert_called_once()
-        call_args = interaction.response.send_message.call_args
-        self.assertIn("embed", call_args.kwargs)
-
-    @patch("builtins.open")
-    async def test_version_file_not_found(self, mock_open):
-        """Test version command when setup.py not found."""
-        interaction = _make_interaction()
-        mock_open.side_effect = FileNotFoundError()
-
-        await self.commands["version"]["func"](interaction)
-
-        interaction.response.send_message.assert_called_once()
-        call_args = interaction.response.send_message.call_args
-        self.assertIn("embed", call_args.kwargs)
-        # Should show error message
-        self.assertIn("Error", call_args.kwargs["embed"].title)
-
-    @patch("builtins.open")
-    @patch("re.search")
-    async def test_version_no_match(self, mock_search, mock_open):
-        """Test version command when version not found in file."""
-        interaction = _make_interaction()
-        mock_search.return_value = None
-        mock_file = MagicMock()
-        mock_file.__enter__.return_value.read.return_value = 'no version here'
-        mock_open.return_value = mock_file
-
-        await self.commands["version"]["func"](interaction)
-
-        interaction.response.send_message.assert_called_once()
-        call_args = interaction.response.send_message.call_args
-        self.assertIn("embed", call_args.kwargs)
-        self.assertIn("Error", call_args.kwargs["embed"].title)
+        self.assertIn("club admin or owner", interaction.response.send_message.call_args.args[0])
 
 
 class TestBookAutocompleteAdvanced(unittest.IsolatedAsyncioTestCase):
     """Additional tests for book autocomplete edge cases."""
 
-    async def test_book_autocomplete_empty_title(self):
-        """Test autocomplete handles missing title gracefully."""
-        interaction = AsyncMock()
-        interaction.client = MagicMock()
-        interaction.client.api = AsyncMock()
-        interaction.client.api.search_books.return_value = [
-            {
-                "external_google_id": "abc123",
-                "title": "",  # Empty title
-                "author": "Frank Herbert"
-            }
-        ]
-
-        from cogs.admin_commands import book_autocomplete
-        choices = await book_autocomplete(interaction, "dune")
-
-        self.assertEqual(len(choices), 1)
-        self.assertEqual(choices[0].name, " — Frank Herbert")
-
     async def test_book_autocomplete_missing_author(self):
-        """Test autocomplete handles missing author."""
+        """Test autocomplete shows only the title when there are no authors"""
         interaction = AsyncMock()
         interaction.client = MagicMock()
         interaction.client.api = AsyncMock()
         interaction.client.api.search_books.return_value = [
-            {
-                "external_google_id": "abc123",
-                "title": "Unknown Book",
-                "author": ""  # Empty author
-            }
+            _search_result("Unknown Book", [], hardcover_book_id=7)
         ]
 
         from cogs.admin_commands import book_autocomplete
@@ -1344,25 +1468,6 @@ class TestBookAutocompleteAdvanced(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(choices), 1)
         self.assertEqual(choices[0].name, "Unknown Book")
-
-    async def test_book_autocomplete_none_values(self):
-        """Test autocomplete handles None values."""
-        interaction = AsyncMock()
-        interaction.client = MagicMock()
-        interaction.client.api = AsyncMock()
-        interaction.client.api.search_books.return_value = [
-            {
-                "external_google_id": "abc123",
-                "title": "Book",
-                "author": None  # None author
-            }
-        ]
-
-        from cogs.admin_commands import book_autocomplete
-        choices = await book_autocomplete(interaction, "book")
-
-        self.assertEqual(len(choices), 1)
-        self.assertEqual(choices[0].name, "Book")
 
 
 class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
@@ -1372,8 +1477,8 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         self.session_with_discussions = {
             "id": "sess-1",
             "discussions": [
-                {"id": "disc-1", "title": "Chapters 1-5", "date": "2026-06-01", "location": "Discord"},
-                {"id": "disc-2", "title": "Chapters 6-10", "date": "2026-06-15"},
+                {"id": "disc-1", "title": "Chapters 1-5", "scheduled_at": "2026-06-01T18:00:00+00:00", "location": "Discord"},
+                {"id": "disc-2", "title": "Chapters 6-10", "scheduled_at": "2026-06-15T18:00:00+00:00"},
             ]
         }
 
@@ -1382,44 +1487,74 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
     async def test_discussion_add_success(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.update_session.return_value = {"success": True}
-        self.bot.api.get_session.return_value = {
-            "discussions": [{"id": "disc-new", "title": "Chapters 1-5", "date": "2026-06-01", "location": "Discord"}]
+        self.bot.api.create_discussion.return_value = {
+            "id": "disc-new", "title": "Chapters 1-5", "scheduled_at": "2026-06-01T18:00:00+00:00", "location": "Discord"
         }
         interaction.guild.create_scheduled_event = AsyncMock()
         await self.commands["discussion_add"]["func"](
-            interaction, title="Chapters 1-5", date="2026-06-01", time="18:00"
+            interaction, title="Chapters 1-5", date="2026-06-01", time="18:00", timezone="UTC"
         )
-        self.bot.api.update_session.assert_called_once_with(
-            "sess-1", {"discussions": [{"title": "Chapters 1-5", "date": "2026-06-01", "time": "18:00:00", "location": "Discord"}]}
+        self.bot.api.create_discussion.assert_called_once_with(
+            {"session_id": "sess-1", "title": "Chapters 1-5", "scheduled_at": "2026-06-01T18:00:00+00:00", "location": "Discord"}
         )
         interaction.guild.create_scheduled_event.assert_called_once()
         call_kwargs = interaction.guild.create_scheduled_event.call_args.kwargs
         self.assertIn("discussion_id:disc-new", call_kwargs["description"])
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
+    async def test_discussion_add_timezone(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.create_discussion.return_value = {"id": "disc-new"}
+        interaction.guild.create_scheduled_event = AsyncMock()
+        await self.commands["discussion_add"]["func"](
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="america/new york"
+        )
+        # New York is 4 hours behind UTC in June
+        expected = datetime(2026, 6, 1, 22, tzinfo=timezone.utc)
+        self.assertEqual(self.bot.api.create_discussion.call_args.args[0]["scheduled_at"], expected.isoformat())
+        self.assertEqual(interaction.guild.create_scheduled_event.call_args.kwargs["start_time"], expected)
+        description = interaction.followup.send.call_args.kwargs["embed"].description
+        self.assertIn(f"<t:{int(expected.timestamp())}:F>", description)
+
+    async def test_unknown_timezone(self):
+        self.bot.api.find_club_in_channel.return_value = self.club
+        cases = [
+            ("discussion_add", {"title": "Intro", "date": "2026-06-01"}),
+            ("discussion_update", {"discussion_id": "disc-1"}),
+        ]
+        for command, arguments in cases:
+            with self.subTest(command=command):
+                interaction = _make_interaction(user_id="111")
+                await self.commands[command]["func"](interaction, time="18:00", timezone="Narnia", **arguments)
+                self.assertIn("don't know that time zone", interaction.followup.send.call_args.args[0])
+        self.bot.api.create_discussion.assert_not_called()
+        self.bot.api.update_discussion.assert_not_called()
+
+    async def test_timezone_autocomplete(self):
+        choices = await timezone_autocomplete(None, "new york")
+        self.assertEqual([c.value for c in choices], ["America/New_York"])
+        self.assertIn("UTC", [c.value for c in await timezone_autocomplete(None, "")])
+        self.assertEqual(len(await timezone_autocomplete(None, "america")), 25)
+
     async def test_discussion_add_embeds_id_in_event_description(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.update_session.return_value = {"success": True}
-        self.bot.api.get_session.return_value = {
-            "discussions": [{"id": "disc-abc", "title": "Intro", "date": "2026-06-01"}]
-        }
+        self.bot.api.create_discussion.return_value = {"id": "disc-abc", "title": "Intro", "scheduled_at": "2026-06-01T18:00:00+00:00"}
         interaction.guild.create_scheduled_event = AsyncMock()
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
         desc = interaction.guild.create_scheduled_event.call_args.kwargs["description"]
         self.assertIn("discussion_id:disc-abc", desc)
 
-    async def test_discussion_add_event_created_without_id_on_get_session_failure(self):
+    async def test_discussion_add_event_created_without_id_when_response_lacks_id(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.update_session.return_value = {"success": True}
-        self.bot.api.get_session.side_effect = APIError("unavailable")
+        self.bot.api.create_discussion.return_value = {"title": "Intro", "scheduled_at": "2026-06-01T18:00:00+00:00"}
         interaction.guild.create_scheduled_event = AsyncMock()
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
         # Event should still be created, just without an embedded ID
         interaction.guild.create_scheduled_event.assert_called_once()
@@ -1429,14 +1564,13 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
     async def test_discussion_add_custom_location(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.update_session.return_value = {"success": True}
-        self.bot.api.get_session.return_value = {"discussions": []}
+        self.bot.api.create_discussion.return_value = {"id": "disc-new"}
         interaction.guild.create_scheduled_event = AsyncMock()
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="19:00", location="Library"
+            interaction, title="Intro", date="2026-06-01", time="19:00", timezone="UTC", location="Library"
         )
-        self.bot.api.update_session.assert_called_once_with(
-            "sess-1", {"discussions": [{"title": "Intro", "date": "2026-06-01", "time": "19:00:00", "location": "Library"}]}
+        self.bot.api.create_discussion.assert_called_once_with(
+            {"session_id": "sess-1", "title": "Intro", "scheduled_at": "2026-06-01T19:00:00+00:00", "location": "Library"}
         )
         call_kwargs = interaction.guild.create_scheduled_event.call_args.kwargs
         self.assertEqual(call_kwargs["location"], "Library")
@@ -1444,13 +1578,12 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
     async def test_discussion_add_default_location_is_discord(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.update_session.return_value = {"success": True}
-        self.bot.api.get_session.return_value = {"discussions": []}
+        self.bot.api.create_discussion.return_value = {"id": "disc-new"}
         interaction.guild.create_scheduled_event = AsyncMock()
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
-        saved = self.bot.api.update_session.call_args.args[1]["discussions"][0]
+        saved = self.bot.api.create_discussion.call_args.args[0]
         self.assertEqual(saved["location"], "Discord")
         call_kwargs = interaction.guild.create_scheduled_event.call_args.kwargs
         self.assertEqual(call_kwargs["location"], "Discord")
@@ -1459,53 +1592,37 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="06/01/2026", time="18:00"
+            interaction, title="Intro", date="06/01/2026", time="18:00", timezone="UTC"
         )
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.update_session.assert_not_called()
+        self.assertIn("Enter the date", interaction.followup.send.call_args.args[0])
+        self.bot.api.create_discussion.assert_not_called()
 
     async def test_discussion_add_invalid_time(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="6pm"
+            interaction, title="Intro", date="2026-06-01", time="6pm", timezone="UTC"
         )
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.update_session.assert_not_called()
+        self.assertIn("Enter the time", interaction.followup.send.call_args.args[0])
+        self.bot.api.create_discussion.assert_not_called()
 
     async def test_discussion_add_invalid_duration(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00", duration=0
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC", duration=0
         )
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.update_session.assert_not_called()
+        self.assertIn("more than 0 hours", interaction.followup.send.call_args.args[0])
+        self.bot.api.create_discussion.assert_not_called()
 
     async def test_discussion_add_permission_denied(self):
         interaction = _make_interaction(user_id="999", is_owner=False)
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.update_session.assert_not_called()
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
+        self.bot.api.create_discussion.assert_not_called()
 
     async def test_discussion_add_no_session(self):
         interaction = _make_interaction(user_id="111")
@@ -1513,57 +1630,52 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         club_no_session["active_session"] = None
         self.bot.api.find_club_in_channel.return_value = club_no_session
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.update_session.assert_not_called()
+        self.assertIn("no active session", interaction.followup.send.call_args.args[0])
+        self.bot.api.create_discussion.assert_not_called()
 
     async def test_discussion_add_api_error(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.update_session.side_effect = APIError("failed")
+        self.bot.api.create_discussion.side_effect = APIError("failed")
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
     async def test_discussion_add_forbidden_warns_but_succeeds(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.update_session.return_value = {"success": True}
-        self.bot.api.get_session.return_value = {"discussions": []}
+        self.bot.api.create_discussion.return_value = {"id": "disc-new"}
         interaction.guild.create_scheduled_event = AsyncMock(
             side_effect=discord.Forbidden(MagicMock(), "Missing Permissions")
         )
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
-        self.bot.api.update_session.assert_called_once()
+        self.bot.api.create_discussion.assert_called_once()
         embed = interaction.followup.send.call_args.kwargs["embed"]
         self.assertIn("Manage Events", embed.description)
 
     async def test_discussion_add_http_exception_warns_but_succeeds(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.update_session.return_value = {"success": True}
-        self.bot.api.get_session.return_value = {"discussions": []}
+        self.bot.api.create_discussion.return_value = {"id": "disc-new"}
         interaction.guild.create_scheduled_event = AsyncMock(
             side_effect=discord.HTTPException(MagicMock(), "Bad Request")
         )
         await self.commands["discussion_add"]["func"](
-            interaction, title="Intro", date="2026-06-01", time="18:00"
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="UTC"
         )
-        self.bot.api.update_session.assert_called_once()
+        self.bot.api.create_discussion.assert_called_once()
         embed = interaction.followup.send.call_args.kwargs["embed"]
-        self.assertIn("Discord event creation failed", embed.description)
+        self.assertIn("Discord couldn't create the event", embed.description)
+        self.assertNotIn("Bad Request", embed.description)
 
     # ── discussion_update ─────────────────────────────────────────────────────
 
@@ -1571,15 +1683,74 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         self.bot.api.get_session.return_value = self.session_with_discussions
-        self.bot.api.update_session.return_value = {"success": True}
+        self.bot.api.update_discussion.return_value = {"success": True}
         await self.commands["discussion_update"]["func"](
             interaction, discussion_id="disc-1", title="Updated Title"
         )
-        self.bot.api.update_session.assert_called_once_with(
-            "sess-1",
-            {"discussions": [{"id": "disc-1", "title": "Updated Title", "date": "2026-06-01", "location": "Discord"}]}
+        self.bot.api.update_discussion.assert_called_once_with(
+            "disc-1",
+            {"title": "Updated Title", "scheduled_at": "2026-06-01T18:00:00+00:00", "location": "Discord"}
         )
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+
+    async def test_discussion_update_date_and_time(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.get_session.return_value = self.session_with_discussions
+        self.bot.api.update_discussion.return_value = {"success": True}
+        await self.commands["discussion_update"]["func"](
+            interaction, discussion_id="disc-1", date="2026-07-04", time="20:30", timezone="UTC"
+        )
+        self.bot.api.update_discussion.assert_called_once_with(
+            "disc-1",
+            {"title": "Chapters 1-5", "scheduled_at": "2026-07-04T20:30:00+00:00", "location": "Discord"}
+        )
+
+    async def test_discussion_update_timezone(self):
+        """The date that isn't given is kept as it is in the chosen time zone"""
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        # 18:00 UTC on June 1 is already June 2 in Tokyo
+        self.bot.api.get_session.return_value = self.session_with_discussions
+        await self.commands["discussion_update"]["func"](
+            interaction, discussion_id="disc-1", time="19:00", timezone="Asia/Tokyo"
+        )
+        self.assertEqual(
+            self.bot.api.update_discussion.call_args.args[1]["scheduled_at"], "2026-06-02T10:00:00+00:00"
+        )
+
+    async def test_discussion_update_needs_a_timezone(self):
+        self.bot.api.find_club_in_channel.return_value = self.club
+        for change in ({"date": "2026-07-04"}, {"time": "19:00"}):
+            with self.subTest(change=change):
+                interaction = _make_interaction(user_id="111")
+                await self.commands["discussion_update"]["func"](interaction, discussion_id="disc-1", **change)
+                self.assertIn("Pick your `timezone`", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_discussion.assert_not_called()
+
+    async def test_discussion_update_moves_event(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.get_session.return_value = self.session_with_discussions
+        event, other_event = _make_event("disc-1"), _make_event("disc-2")
+        interaction.guild.fetch_scheduled_events.return_value = [event, other_event]
+        await self.commands["discussion_update"]["func"](
+            interaction, discussion_id="disc-1", time="20:00", timezone="UTC", location="Library"
+        )
+        start = datetime(2026, 6, 1, 20, tzinfo=timezone.utc)
+        event.edit.assert_awaited_once_with(
+            name="Chapters 1-5", start_time=start, end_time=start + timedelta(hours=1), location="Library"
+        )
+        other_event.edit.assert_not_called()
+
+    async def test_discussion_update_invalid_time(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        await self.commands["discussion_update"]["func"](
+            interaction, discussion_id="disc-1", time="8pm"
+        )
+        self.assertIn("Enter the time", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_discussion.assert_not_called()
 
     async def test_discussion_update_no_args(self):
         interaction = _make_interaction(user_id="111")
@@ -1587,12 +1758,8 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["discussion_update"]["func"](
             interaction, discussion_id="disc-1"
         )
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.update_session.assert_not_called()
+        self.assertIn("at least one change", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_discussion.assert_not_called()
 
     async def test_discussion_update_invalid_date(self):
         interaction = _make_interaction(user_id="111")
@@ -1600,12 +1767,8 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["discussion_update"]["func"](
             interaction, discussion_id="disc-1", date="01-06-2026"
         )
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.update_session.assert_not_called()
+        self.assertIn("Enter the date", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_discussion.assert_not_called()
 
     async def test_discussion_update_not_found(self):
         interaction = _make_interaction(user_id="111")
@@ -1614,12 +1777,8 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["discussion_update"]["func"](
             interaction, discussion_id="disc-999", title="New Title"
         )
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.update_session.assert_not_called()
+        self.assertIn("couldn't find that discussion", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_discussion.assert_not_called()
 
     async def test_discussion_update_permission_denied(self):
         interaction = _make_interaction(user_id="999", is_owner=False)
@@ -1627,12 +1786,8 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["discussion_update"]["func"](
             interaction, discussion_id="disc-1", title="New"
         )
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.update_session.assert_not_called()
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_discussion.assert_not_called()
 
     async def test_discussion_update_no_session(self):
         interaction = _make_interaction(user_id="111")
@@ -1642,12 +1797,8 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         await self.commands["discussion_update"]["func"](
             interaction, discussion_id="disc-1", title="New"
         )
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.update_session.assert_not_called()
+        self.assertIn("no active session", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_discussion.assert_not_called()
 
     async def test_discussion_update_api_error_on_get(self):
         interaction = _make_interaction(user_id="111")
@@ -1658,22 +1809,22 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         )
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.update_session.assert_not_called()
+        self.bot.api.update_discussion.assert_not_called()
 
     async def test_discussion_update_api_error_on_update(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         self.bot.api.get_session.return_value = self.session_with_discussions
-        self.bot.api.update_session.side_effect = APIError("update failed")
+        self.bot.api.update_discussion.side_effect = APIError("update failed")
         await self.commands["discussion_update"]["func"](
             interaction, discussion_id="disc-1", title="New"
         )
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
@@ -1682,20 +1833,60 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
     async def test_discussion_delete_success(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.update_session.return_value = {"success": True}
+        self.bot.api.delete_discussion.return_value = {"success": True}
         with patch.object(discord.ui.View, "wait", _auto_confirm()):
             await self.commands["discussion_delete"]["func"](interaction, discussion_id="disc-1")
-        self.bot.api.update_session.assert_called_once_with(
-            "sess-1", {"discussion_ids_to_delete": ["disc-1"]}
-        )
+        self.bot.api.delete_discussion.assert_called_once_with("disc-1")
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+
+    async def test_deleting_removes_discord_events(self):
+        """Every way of deleting discussions also removes their events, and no others"""
+        self.club["active_session"]["discussions"] = [{"id": "disc-1"}]
+        self.bot.api.find_club_in_channel.return_value = self.club
+        cases = [
+            ("discussion_delete", {"discussion_id": "disc-1"}),
+            ("session_delete", {}),
+            ("session_update", {"book": "kluvs:42"}),
+            ("club_delete", {}),
+        ]
+        for command, arguments in cases:
+            with self.subTest(command=command), patch.object(discord.ui.View, "wait", _auto_confirm()):
+                interaction = _make_interaction(user_id="111")
+                event, other_event = _make_event("disc-1"), _make_event("disc-2")
+                unrelated_event = MagicMock(description=None, delete=AsyncMock())
+                interaction.guild.fetch_scheduled_events.return_value = [event, other_event, unrelated_event]
+                await self.commands[command]["func"](interaction, **arguments)
+                event.delete.assert_awaited_once_with()
+                other_event.delete.assert_not_called()
+                unrelated_event.delete.assert_not_called()
+
+    async def test_discussion_delete_event_errors(self):
+        """The discussion is deleted even if its event can't be"""
+        self.bot.api.find_club_in_channel.return_value = self.club
+        cases = [
+            (discord.Forbidden(MagicMock(), "Missing Permissions"), "Manage Events", 0),
+            (discord.HTTPException(MagicMock(), "Bad Request"), "from the server's events", 1),
+        ]
+        for error, message, reports in cases:
+            with self.subTest(message=message), \
+                    patch.object(discord.ui.View, "wait", _auto_confirm()), \
+                    patch("cogs.admin_commands.report_error") as mock_report:
+                interaction = _make_interaction(user_id="111")
+                event = _make_event("disc-1")
+                event.delete.side_effect = error
+                interaction.guild.fetch_scheduled_events.return_value = [event]
+                await self.commands["discussion_delete"]["func"](interaction, discussion_id="disc-1")
+                description = interaction.followup.send.call_args.kwargs["embed"].description
+                self.assertIn("no longer part of the session", description)
+                self.assertIn(message, description)
+                self.assertEqual(mock_report.call_count, reports)
 
     async def test_discussion_delete_cancelled(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         with patch.object(discord.ui.View, "wait", _no_confirm()):
             await self.commands["discussion_delete"]["func"](interaction, discussion_id="disc-1")
-        self.bot.api.update_session.assert_not_called()
+        self.bot.api.delete_discussion.assert_not_called()
         # Check for cancellation message in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
             self.assertIn("cancelled", interaction.followup.send.call_args.args[0])
@@ -1706,12 +1897,8 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="999", is_owner=False)
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["discussion_delete"]["func"](interaction, discussion_id="disc-1")
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.update_session.assert_not_called()
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
+        self.bot.api.delete_discussion.assert_not_called()
 
     async def test_discussion_delete_no_session(self):
         interaction = _make_interaction(user_id="111")
@@ -1719,20 +1906,16 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         club_no_session["active_session"] = None
         self.bot.api.find_club_in_channel.return_value = club_no_session
         await self.commands["discussion_delete"]["func"](interaction, discussion_id="disc-1")
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-        self.bot.api.update_session.assert_not_called()
+        self.assertIn("no active session", interaction.followup.send.call_args.args[0])
+        self.bot.api.delete_discussion.assert_not_called()
 
     async def test_discussion_delete_api_error(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
-        self.bot.api.update_session.side_effect = APIError("delete failed")
+        self.bot.api.delete_discussion.side_effect = APIError("delete failed")
         with patch.object(discord.ui.View, "wait", _auto_confirm()):
             await self.commands["discussion_delete"]["func"](interaction, discussion_id="disc-1")
-        self.assertIn("❌", interaction.followup.send.call_args_list[-1].args[0])
+        self.assertIn("We couldn't", interaction.followup.send.call_args_list[-1].args[0])
 
 
 class TestDiscussionSync(unittest.IsolatedAsyncioTestCase):
@@ -1740,8 +1923,8 @@ class TestDiscussionSync(unittest.IsolatedAsyncioTestCase):
         self.bot, self.commands = _make_bot()
         self.club = _club_with_admin("111")
         self.discussions = [
-            {"id": "disc-1", "title": "Chapters 1-5", "date": "2026-06-01", "location": "Discord"},
-            {"id": "disc-2", "title": "Chapters 6-10", "date": "2026-06-15"},
+            {"id": "disc-1", "title": "Chapters 1-5", "scheduled_at": "2026-06-01T18:00:00+00:00", "location": "Discord"},
+            {"id": "disc-2", "title": "Chapters 6-10", "scheduled_at": "2026-06-15T18:00:00+00:00"},
         ]
 
     def _make_event(self, description=""):
@@ -1800,7 +1983,7 @@ class TestDiscussionSync(unittest.IsolatedAsyncioTestCase):
 
     async def test_sync_skips_discussions_with_unparseable_date(self):
         interaction = _make_interaction(user_id="111")
-        bad_discussion = {"id": "disc-bad", "title": "Bad Date", "date": "sometime in June"}
+        bad_discussion = {"id": "disc-bad", "title": "Bad Date", "scheduled_at": "sometime in June"}
         self.bot.api.find_club_in_channel.return_value = self.club
         self.bot.api.get_session.return_value = {"discussions": [bad_discussion]}
         interaction.guild.fetch_scheduled_events = AsyncMock(return_value=[])
@@ -1821,11 +2004,7 @@ class TestDiscussionSync(unittest.IsolatedAsyncioTestCase):
         interaction = _make_interaction(user_id="999", is_owner=False)
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["discussion_sync"]["func"](interaction)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
 
     async def test_sync_no_session(self):
         interaction = _make_interaction(user_id="111")
@@ -1833,31 +2012,13 @@ class TestDiscussionSync(unittest.IsolatedAsyncioTestCase):
         club_no_session["active_session"] = None
         self.bot.api.find_club_in_channel.return_value = club_no_session
         await self.commands["discussion_sync"]["func"](interaction)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
-
-    async def test_sync_invalid_default_time(self):
-        interaction = _make_interaction(user_id="111")
-        self.bot.api.find_club_in_channel.return_value = self.club
-        await self.commands["discussion_sync"]["func"](interaction, default_time="6pm")
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("no active session", interaction.followup.send.call_args.args[0])
 
     async def test_sync_invalid_default_duration(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
         await self.commands["discussion_sync"]["func"](interaction, default_duration=0)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("more than 0 hours", interaction.followup.send.call_args.args[0])
 
     async def test_sync_forbidden_on_fetch_events(self):
         interaction = _make_interaction(user_id="111")
@@ -1867,12 +2028,30 @@ class TestDiscussionSync(unittest.IsolatedAsyncioTestCase):
             side_effect=discord.Forbidden(MagicMock(), "Missing Permissions")
         )
         await self.commands["discussion_sync"]["func"](interaction)
-        # Check for error in either positional or keyword arguments
-        if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
-        else:
-            self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+        self.assertIn("couldn't check the server's events", interaction.followup.send.call_args.args[0])
         self.assertIn("Manage Events", interaction.followup.send.call_args.args[0])
+
+    async def test_sync_reports_events_that_could_not_be_created(self):
+        """One discussion failing doesn't stop the others"""
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        third = {"id": "disc-3", "title": "Epilogue", "scheduled_at": "2026-06-29T18:00:00+00:00"}
+        self.bot.api.get_session.return_value = {"discussions": self.discussions + [third]}
+        interaction.guild.fetch_scheduled_events = AsyncMock(return_value=[])
+        http_error = discord.HTTPException(MagicMock(), "Bad Request")
+        interaction.guild.create_scheduled_event = AsyncMock(
+            side_effect=[discord.Forbidden(MagicMock(), "Missing Permissions"), http_error, None]
+        )
+        with patch("cogs.admin_commands.report_error") as mock_report, \
+                self.assertLogs("book_club_bot", level="ERROR"):
+            await self.commands["discussion_sync"]["func"](interaction)
+        description = interaction.followup.send.call_args.kwargs["embed"].description
+        self.assertIn("Chapters 1-5 (the bot needs the **Manage Events** permission)", description)
+        self.assertIn("Chapters 6-10 (Discord couldn't create the event)", description)
+        self.assertIn("Created 1 event(s): **Epilogue**", description)
+        self.assertNotIn("Bad Request", description)
+        # Missing permissions are for the server to fix, so only the other error is reported
+        mock_report.assert_called_once_with(http_error, command="discussion_sync", guild_id="888")
 
     async def test_sync_api_error_on_get_session(self):
         interaction = _make_interaction(user_id="111")
@@ -1881,7 +2060,7 @@ class TestDiscussionSync(unittest.IsolatedAsyncioTestCase):
         await self.commands["discussion_sync"]["func"](interaction)
         # Check for error in either positional or keyword arguments
         if interaction.followup.send.call_args.args:
-            self.assertIn("❌", interaction.followup.send.call_args.args[0])
+            self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
@@ -1898,8 +2077,8 @@ class TestDiscussionAutocomplete(unittest.IsolatedAsyncioTestCase):
         }
         interaction.client.api.get_session.return_value = {
             "discussions": [
-                {"id": "disc-1", "title": "Chapters 1-5", "date": "2026-06-01"},
-                {"id": "disc-2", "title": "Chapters 6-10", "date": "2026-06-15"},
+                {"id": "disc-1", "title": "Chapters 1-5", "scheduled_at": "2026-06-01T18:00:00+00:00"},
+                {"id": "disc-2", "title": "Chapters 6-10", "scheduled_at": "2026-06-15T18:00:00+00:00"},
             ]
         }
 
@@ -1920,8 +2099,8 @@ class TestDiscussionAutocomplete(unittest.IsolatedAsyncioTestCase):
         }
         interaction.client.api.get_session.return_value = {
             "discussions": [
-                {"id": "disc-1", "title": "Chapters 1-5", "date": "2026-06-01"},
-                {"id": "disc-2", "title": "Final meeting", "date": "2026-07-01"},
+                {"id": "disc-1", "title": "Chapters 1-5", "scheduled_at": "2026-06-01T18:00:00+00:00"},
+                {"id": "disc-2", "title": "Final meeting", "scheduled_at": "2026-07-01T18:00:00+00:00"},
             ]
         }
 

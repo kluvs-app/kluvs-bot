@@ -3,12 +3,25 @@ import asyncio
 import requests
 from typing import Dict, List, Optional, Union, Any
 
+from version import __version__
+
+# Seconds to wait for a connection, then for each reply
+REQUEST_TIMEOUT = (5, 30)
+
 class APIError(Exception):
     """Raised when there's an error communicating with the API."""
     pass
 
 class ResourceNotFoundError(APIError):
     """Raised when the requested resource doesn't exist."""
+    pass
+
+class NoClubInChannelError(ResourceNotFoundError):
+    """Raised when a Discord channel has no book club."""
+    pass
+
+class ServiceUnavailableError(APIError):
+    """Raised when the API can't be reached or is temporarily down."""
     pass
 
 class ValidationError(APIError):
@@ -35,7 +48,8 @@ class BookClubAPI:
         self.functions_url = f"{self.base_url}/functions/v1"
         self.headers = {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.api_key}"
+            "Authorization": f"Bearer {self.api_key}",
+            "X-Kluvs-Client": f"discord/{__version__}"
         }
     
     def _handle_request_error(self, error: requests.exceptions.RequestException, resource_type: str, resource_id: Optional[str] = None) -> None:
@@ -70,12 +84,15 @@ class BookClubAPI:
             elif status_code in (401, 403):
                 raise AuthenticationError(f"Authentication error: {error_text}") from error
             
+            elif status_code in (502, 503, 504):
+                raise ServiceUnavailableError(f"API error ({status_code}): {error_text}") from error
+
             else:
                 raise APIError(f"API error ({status_code}): {error_text}") from error
         
-        elif isinstance(error, requests.exceptions.ConnectionError):
-            raise APIError(f"Connection error: Could not connect to the API. "
-                          f"Check if the server is running and the URL is correct.") from error
+        elif isinstance(error, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+            raise ServiceUnavailableError("Connection error: Could not connect to the API. "
+                                          "Check if the server is running and the URL is correct.") from error
         
         else:
             raise APIError(f"Request failed: {str(error)}") from error
@@ -104,7 +121,7 @@ class BookClubAPI:
         }
         
         try:
-            response = requests.post(url, headers=self.headers, json=data)
+            response = requests.post(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -129,7 +146,7 @@ class BookClubAPI:
         params = {"id": guild_id}
         
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -149,7 +166,7 @@ class BookClubAPI:
         url = f"{self.functions_url}/server"
         
         try:
-            response = requests.get(url, headers=self.headers)
+            response = requests.get(url, headers=self.headers, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -200,7 +217,7 @@ class BookClubAPI:
         }
         
         try:
-            response = requests.put(url, headers=self.headers, json=data)
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -225,7 +242,7 @@ class BookClubAPI:
         params = {"id": guild_id}
         
         try:
-            response = requests.delete(url, headers=self.headers, params=params)
+            response = requests.delete(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -252,11 +269,9 @@ class BookClubAPI:
         params = {"id": club_id, "server_id": guild_id}
         
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
-            json = response.json()
-            print(f"[DEBUG] Fetched club data: {json}")  # Debug log
-            return json
+            return response.json()
         except requests.exceptions.RequestException as e:
             self._handle_request_error(e, "club", club_id)
     
@@ -265,7 +280,7 @@ class BookClubAPI:
         url = f"{self.functions_url}/club"
         params = {"id": club_id}
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -291,11 +306,9 @@ class BookClubAPI:
         params = {"discord_channel": discord_channel_id, "server_id": guild_id}
         
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
-            json = response.json()
-            print(f"[DEBUG] Fetched club data by Discord channel: {json}")  # Debug log
-            return json
+            return response.json()
         except requests.exceptions.RequestException as e:
             self._handle_request_error(e, "club", f"discord_channel:{discord_channel_id}")
     
@@ -325,15 +338,12 @@ class BookClubAPI:
         Create a new club with all its associated data.
         
         Args:
-            club_data: Dict containing club data including name, discord_channel, members, etc.
+            club_data: Dict containing club data including name, discord_channel, owner_member_id, etc.
                 Example:
                 {
                     "name": "Classic Literature Club",
                     "discord_channel": "123456789012345678",  # Optional
-                    "members": [  # Optional
-                        {"id": 1, "name": "John Doe"},
-                        {"id": 2, "name": "Jane Smith"}
-                    ],
+                    "owner_member_id": 1,
                     "active_session": {  # Optional
                         "book": {
                             "title": "To Kill a Mockingbird",
@@ -358,7 +368,7 @@ class BookClubAPI:
         data = {**club_data, "server_id": guild_id}
         
         try:
-            response = requests.post(url, headers=self.headers, json=data)
+            response = requests.post(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -392,7 +402,7 @@ class BookClubAPI:
         data = {"id": club_id, "server_id": guild_id, **update_data}
         
         try:
-            response = requests.put(url, headers=self.headers, json=data)
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -418,7 +428,7 @@ class BookClubAPI:
         params = {"id": club_id, "server_id": guild_id}
         
         try:
-            response = requests.delete(url, headers=self.headers, params=params)
+            response = requests.delete(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -444,7 +454,7 @@ class BookClubAPI:
         params = {"id": member_id}
         
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -469,7 +479,7 @@ class BookClubAPI:
         params = {"discord_id": discord_id}
 
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -503,7 +513,7 @@ class BookClubAPI:
         url = f"{self.functions_url}/member"
         
         try:
-            response = requests.post(url, headers=self.headers, json=member_data)
+            response = requests.post(url, headers=self.headers, json=member_data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -537,32 +547,7 @@ class BookClubAPI:
         data = {"id": member_id, **update_data}
         
         try:
-            response = requests.put(url, headers=self.headers, json=data)
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.RequestException as e:
-            self._handle_request_error(e, "member", str(member_id))
-    
-    def delete_member(self, member_id: int) -> Dict:
-        """
-        Delete a member.
-        
-        Args:
-            member_id: The ID of the member to delete
-            
-        Returns:
-            Dict containing success status and message
-            
-        Raises:
-            ResourceNotFoundError: If the member doesn't exist
-            AuthenticationError: If there's an authentication issue
-            APIError: For other API errors
-        """
-        url = f"{self.functions_url}/member"
-        params = {"id": member_id}
-        
-        try:
-            response = requests.delete(url, headers=self.headers, params=params)
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -588,7 +573,7 @@ class BookClubAPI:
         params = {"id": session_id}
         
         try:
-            response = requests.get(url, headers=self.headers, params=params)
+            response = requests.get(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -612,7 +597,7 @@ class BookClubAPI:
                     "discussions": [  # Optional
                         {
                             "title": "Chapters 1-3",
-                            "date": "2023-11-15",
+                            "scheduled_at": "2023-11-15T18:00:00+00:00",
                             "location": "Library"  # Optional
                         }
                     ]
@@ -629,7 +614,7 @@ class BookClubAPI:
         url = f"{self.functions_url}/session"
         
         try:
-            response = requests.post(url, headers=self.headers, json=session_data)
+            response = requests.post(url, headers=self.headers, json=session_data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -656,12 +641,12 @@ class BookClubAPI:
                         {
                             "id": "existing-discussion-id",  # Include for existing discussions
                             "title": "Updated Discussion",
-                            "date": "2023-11-20",
+                            "scheduled_at": "2023-11-20T18:00:00+00:00",
                             "location": "Library"  # Optional
                         },
                         {
                             "title": "New Discussion",  # New discussion (no ID)
-                            "date": "2023-12-01",
+                            "scheduled_at": "2023-12-01T18:00:00+00:00",
                             "location": "Online"  # Optional
                         }
                     ],
@@ -681,7 +666,7 @@ class BookClubAPI:
         data = {"id": session_id, **update_data}
         
         try:
-            response = requests.put(url, headers=self.headers, json=data)
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -689,66 +674,115 @@ class BookClubAPI:
 
     # Book Methods
     def _search_books_sync(self, query: str) -> List[Dict]:
+        query = query.strip()
         if len(query) < 2:
             return []
-        url = f"{self.functions_url}/book"
+        url = f"{self.functions_url}/book-search"
         try:
-            response = requests.get(url, headers=self.headers, params={"q": query})
+            response = requests.get(url, headers=self.headers, params={"q": query, "limit": 25}, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
-            return response.json().get("books", [])
+            return response.json()["results"]
         except requests.exceptions.RequestException as e:
             self._handle_request_error(e, "book")
 
     async def search_books(self, query: str) -> List[Dict]:
+        """Search for books. Returns the first page of results (up to 25)."""
         return await asyncio.to_thread(self._search_books_sync, query)
 
-    def _register_book_sync(
-        self,
-        title: str,
-        author: str,
-        external_google_id: str = None,
-        edition: str = None,
-        year: int = None,
-        isbn: str = None,
-        page_count: int = None,
-        image_url: str = None,
-    ) -> Dict:
-        url = f"{self.functions_url}/book"
-        data: Dict = {"title": title, "author": author}
-        if external_google_id:
-            data["external_google_id"] = external_google_id
-        if edition:
-            data["edition"] = edition
-        if year:
-            data["year"] = year
-        if isbn:
-            data["isbn"] = isbn
-        if page_count:
-            data["page_count"] = page_count
-        if image_url:
-            data["image_url"] = image_url
+    def _import_book_sync(self, hardcover_book_id: int = None, google_volume_id: str = None) -> Dict:
+        url = f"{self.functions_url}/book-import"
+        if hardcover_book_id is not None:
+            data: Dict = {"hardcover_book_id": hardcover_book_id}
+        else:
+            data = {"google_volume_id": google_volume_id}
         try:
-            response = requests.post(url, headers=self.headers, json=data)
+            response = requests.post(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
-            return response.json()["book"]
+            return response.json()
         except requests.exceptions.RequestException as e:
             self._handle_request_error(e, "book")
 
-    async def register_book(
-        self,
-        title: str,
-        author: str,
-        external_google_id: str = None,
-        edition: str = None,
-        year: int = None,
-        isbn: str = None,
-        page_count: int = None,
-        image_url: str = None,
-    ) -> Dict:
-        return await asyncio.to_thread(
-            self._register_book_sync,
-            title, author, external_google_id, edition, year, isbn, page_count, image_url
-        )
+    async def import_book(self, hardcover_book_id: int = None, google_volume_id: str = None) -> Dict:
+        """
+        Add a book to the library, or get it if it's already there.
+
+        Args:
+            hardcover_book_id: Hardcover book ID. Pass this or google_volume_id, not both.
+            google_volume_id: Google Books volume ID
+
+        Returns:
+            Dict containing the book's details, with its Kluvs ID in ["book"]["id"]
+
+        Raises:
+            ResourceNotFoundError: If the source has no book with that ID
+            APIError: For other API errors. Nothing was saved if the source is unavailable.
+        """
+        return await asyncio.to_thread(self._import_book_sync, hardcover_book_id, google_volume_id)
+
+    def create_discussion(self, discussion_data: Dict) -> Dict:
+        """
+        Create a new discussion for a session.
+
+        Args:
+            discussion_data: Dict containing discussion data
+                Example:
+                {
+                    "session_id": "session-id-1",
+                    "title": "Chapters 1-3",
+                    "scheduled_at": "2023-11-15T18:00:00+00:00",
+                    "location": "Library"  # Optional
+                }
+
+        Returns:
+            Dict containing the created discussion (including server-generated id)
+
+        Raises:
+            ValidationError: If the discussion data is invalid
+            ResourceNotFoundError: If the session doesn't exist
+            AuthenticationError: If there's an authentication issue
+            APIError: For other API errors
+        """
+        url = f"{self.functions_url}/discussion"
+
+        try:
+            response = requests.post(url, headers=self.headers, json=discussion_data, timeout=REQUEST_TIMEOUT)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            self._handle_request_error(e, "discussion")
+
+    def update_discussion(self, discussion_id: str, update_data: Dict) -> Dict:
+        """
+        Update a discussion's details.
+
+        Args:
+            discussion_id: The ID of the discussion to update
+            update_data: Dict containing fields to update
+                Example:
+                {
+                    "title": "Updated Discussion",  # Optional
+                    "scheduled_at": "2023-11-20T18:00:00+00:00",  # Optional
+                    "location": "Library"  # Optional
+                }
+
+        Returns:
+            Dict containing the updated discussion
+
+        Raises:
+            ResourceNotFoundError: If the discussion doesn't exist
+            ValidationError: If the discussion data is invalid
+            AuthenticationError: If there's an authentication issue
+            APIError: For other API errors
+        """
+        url = f"{self.functions_url}/discussion"
+        data = {"id": discussion_id, **update_data}
+
+        try:
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            self._handle_request_error(e, "discussion", discussion_id)
 
     def delete_discussion(self, discussion_id: str) -> Dict:
         """
@@ -769,8 +803,10 @@ class BookClubAPI:
         params = {"id": discussion_id}
 
         try:
-            response = requests.delete(url, headers=self.headers, params=params)
+            response = requests.delete(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
+            if response.status_code == 204 or not response.content:
+                return {"success": True, "message": "Discussion deleted successfully"}
             return response.json()
         except requests.exceptions.RequestException as e:
             self._handle_request_error(e, "discussion", discussion_id)
@@ -778,13 +814,13 @@ class BookClubAPI:
     def delete_session(self, session_id: str) -> Dict:
         """
         Delete a session.
-        
+
         Args:
             session_id: The ID of the session to delete
-            
+
         Returns:
             Dict containing success status and message
-            
+
         Raises:
             ResourceNotFoundError: If the session doesn't exist
             AuthenticationError: If there's an authentication issue
@@ -792,9 +828,61 @@ class BookClubAPI:
         """
         url = f"{self.functions_url}/session"
         params = {"id": session_id}
-        
+
         try:
-            response = requests.delete(url, headers=self.headers, params=params)
+            response = requests.delete(url, headers=self.headers, params=params, timeout=REQUEST_TIMEOUT)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            self._handle_request_error(e, "session", session_id)
+
+    def finish_session(self, session_id: str) -> Dict:
+        """
+        Finish a reading session and credit all is_reading members.
+
+        Args:
+            session_id: The UUID of the session to finish.
+
+        Returns:
+            Dict with success, message, and members_credited fields.
+
+        Raises:
+            ValidationError: If the session is already finished.
+            ResourceNotFoundError: If the session doesn't exist.
+            AuthenticationError: If there's an authentication issue.
+            APIError: For other API errors.
+        """
+        url = f"{self.functions_url}/session"
+        data = {"id": session_id, "finish": True}
+
+        try:
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            self._handle_request_error(e, "session", session_id)
+
+    def update_session_members(self, session_id: str, members: list) -> Dict:
+        """
+        Update participation flags for session members.
+
+        Args:
+            session_id: The UUID of the session.
+            members: List of dicts with member_id (int) and is_reading (bool).
+
+        Returns:
+            Dict with success and message fields.
+
+        Raises:
+            ResourceNotFoundError: If the session doesn't exist.
+            AuthenticationError: If there's an authentication issue.
+            APIError: For other API errors.
+        """
+        url = f"{self.functions_url}/session"
+        data = {"id": session_id, "session_members": members}
+
+        try:
+            response = requests.put(url, headers=self.headers, json=data, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:

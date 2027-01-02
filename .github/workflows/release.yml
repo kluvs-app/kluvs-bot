@@ -1,0 +1,32 @@
+# Creates the GitHub Release, with a changelog, when tools/release-process.sh pushes a version tag.
+# It doesn't deploy the bot.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The changelog needs the history and tags
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          PREVIOUS=$(git describe --tags --abbrev=0 "$VERSION^")
+          ./tools/generate-changelog.sh "$PREVIOUS" "$VERSION" > changelog.md
+          cat changelog.md
+          gh release create "$VERSION" --verify-tag --title "v$VERSION" --notes-file changelog.md

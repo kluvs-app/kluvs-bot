@@ -11,7 +11,7 @@
 
 </div>
 
-A focused Discord bot for managing book clubs with session tracking, member management, and AI-powered features.
+A focused Discord bot for managing book clubs with session tracking, member management, and discussion scheduling.
 
 ## Features
 
@@ -19,7 +19,6 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 - **Session Tracking** — Track current books, due dates, and reading progress
 - **Member Management** — Track participation and member details
 - **Discussion Scheduling** — Organize discussion topics for sessions
-- **AI Features** — Book summaries and chat with OpenAI GPT-3.5-turbo
 - **Personality** — Librarian-themed responses and book-focused interactions
 
 ## Commands
@@ -31,7 +30,6 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 - `/book` — Show current book details
 - `/due_date` — Show session due date
 - `/discussions` — View scheduled discussion topics
-- `/book_summary` — AI-generated book summary
 
 ### Member Commands
 - `/join` — Join the book club in the current channel
@@ -44,7 +42,7 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 - `/setup` — First-run wizard: register server and create a club
 - `/server_register` — Register this Discord server
 - `/server_update` — Update server name
-- `/server_delete` — Delete server and all data
+- `/server_delete` — Remove this server's registration
 
 **Club Management:**
 - `/club_create` — Create a new book club
@@ -83,7 +81,6 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 - Python 3.9+
 - Discord Bot Token
 - Supabase Account
-- OpenAI API Key
 
 **Setup:**
 ```bash
@@ -98,8 +95,8 @@ ENV=dev
 TOKEN=your_discord_bot_token
 SUPABASE_URL=your_supabase_url
 SUPABASE_KEY=your_supabase_anon_key
-KEY_OPEN_AI=your_openai_api_key
 GOOGLE_BOOKS_API_KEY=your_google_books_api_key
+SENTRY_DSN=your_sentry_dsn  # Optional: error reporting
 ```
 
 **Run:**
@@ -117,7 +114,6 @@ make coverage      # Run with coverage report
 
 - **discord.py** — Discord bot framework
 - **Supabase** — PostgreSQL database with Edge Functions
-- **OpenAI** — AI summaries and chat
 - **Python 3.9+** — Core runtime
 
 **Design patterns:**

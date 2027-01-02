@@ -2,13 +2,13 @@ name: Run Tests
 
 on:
   pull_request:
-    branches: [ main ]
+    branches: [ main, develop ]
   push:
     branches: [ main ]
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     
     steps:
     - uses: actions/checkout@v3
@@ -29,7 +29,6 @@ jobs:
         ENV: "dev"
         DEV_TOKEN: ${{ secrets.DEV_TOKEN }}
         KEY_WEATHER: ${{ secrets.KEY_WEATHER }}
-        KEY_OPEN_AI: ${{ secrets.KEY_OPEN_AI }}
 
     - name: Upload coverage to Codecov
       uses: codecov/codecov-action@v4

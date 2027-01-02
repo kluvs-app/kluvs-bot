@@ -6,12 +6,24 @@ from discord import Color
 # Bot identity
 BOT_ID = "1327360422294192199"
 
+# Public FAQ. The anchors are kept stable in kluvs-frontend's faq.ts
+FAQ_URL = "https://kluvs.com/faq"
+FAQ_SETUP_URL = f"{FAQ_URL}#discord-get-started"
+# The <> stops Discord from adding a link preview
+_NO_CLUB_LINK = f"[Learn more](<{FAQ_URL}#bot-no-club-in-channel>)"
+_NOT_ADMIN_LINK = f"[Learn more](<{FAQ_URL}#cant-use-admin-commands>)"
+
+# Error messages used by several commands
+NO_CLUB_HERE = "There's no book club in this channel yet."
+NO_CLUB_HERE_NEXT_STEP = f"An admin can create one with `/setup`. {_NO_CLUB_LINK}"
+NO_CLUB_IN_THAT_CHANNEL = f"There's no book club in that channel. {_NO_CLUB_LINK}"
+NOT_CLUB_ADMIN = f"You need to be a club admin or owner to do that. {_NOT_ADMIN_LINK}"
+
 # Config variables
 SCHEDULED_MESSAGE_HOUR = 17  # Hour to send sceheduled message
 SCHEDULED_MESSAGE_PERCENTAGE = 0.25  # Chance to send scheduled messages
 GREETING_MESSAGE_PERCENTAGE = 0.4  # Chance to send greeting on mention
 REACT_TO_MENTION_PERCENTAGE = 0.5  # Chance to react to messages
-REACT_TO_RANDOM_PERCENTAGE = 0.3  # Chance to react to random messages
 
 # Color schemes for different embed types
 COLORS = {
@@ -26,7 +38,7 @@ COLORS = {
 }
 
 # Message templates
-GREETINGS = ['I am Kluvs', '👀', 'Let\'s get reading!']
+GREETINGS = ["Hi, I'm Kluvs.", "Let's get reading."]
 REACTIONS = ['⚡️', '👽', '🍄', '🌙', '🔥', '👾', '🦉', '🐺', '🍁']
 
 # Daily reading reminders
@@ -46,39 +58,4 @@ READING_REMINDERS = [
     'Your book is waiting for you—don\'t keep it lonely!',
     'Reading is self-care. ☯️ Take some time for yourself today!',
     'Every page you read brings you closer to your goal. 🎯'
-]
-
-# Funny error messages with emojis
-GENERIC_ERRORS = [
-        "📚 Oops! I dropped my books! Give me a moment to pick them up...",
-        "🤔 I seem to have lost my page. Can we try that again?",
-        "😅 Even book clubs have technical difficulties sometimes!",
-        "🙃 The bookmark fell out! Let's try again, shall we?",
-        "🦉 Hoot! Something went wrong with my literary wisdom.",
-        "📖 I need to re-read that chapter. Can you try again later?"
-]
-    
-# More specific error messages
-RESOURCE_NOT_FOUND_MESSAGES = [
-    "🔍 I couldn't find that in my library! Does it exist?",
-    "📚 That book seems to be checked out from my collection.",
-    "🧐 I've searched all the shelves but couldn't find what you're looking for."
-]
-
-VALIDATION_MESSAGES = [
-    "✏️ There seems to be a typo in your request.",
-    "📝 The details don't look quite right. Could you check them?",
-    "🔤 I think we're missing some important information here."
-]
-
-AUTH_MESSAGES = [
-    "🔐 I need proper permission to access that section of the library.",
-    "🚫 The library card for that resource has expired.",
-    "👮 The librarian says I don't have access to that shelf."
-]
-
-CONNECTION_MESSAGES = [
-    "📡 I seem to have lost my connection to the book database.",
-    "🌐 The library network is down. Can we try again later?",
-    "🔌 I got disconnected from the literary mainframe!"
 ]

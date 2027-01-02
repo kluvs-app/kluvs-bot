@@ -8,7 +8,8 @@ import asyncio
 
 # Add parent directory to path to import the BookClubAPI class
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from api.bookclub_api import BookClubAPI, ResourceNotFoundError, ValidationError, AuthenticationError, APIError
+from api.bookclub_api import REQUEST_TIMEOUT, BookClubAPI, ResourceNotFoundError, ServiceUnavailableError, ValidationError, AuthenticationError, APIError
+from version import __version__
 
 class TestBookClubAPI(unittest.TestCase):
     def setUp(self):
@@ -22,6 +23,7 @@ class TestBookClubAPI(unittest.TestCase):
         # Verify the headers are set correctly
         self.assertEqual(self.api.headers["Content-Type"], "application/json")
         self.assertEqual(self.api.headers["Authorization"], "Bearer test-key")
+        self.assertEqual(self.api.headers["X-Kluvs-Client"], f"discord/{__version__}")
         self.assertEqual(self.api.functions_url, "http://test-url.supabase.co/functions/v1")
 
     # Server endpoint tests
@@ -47,6 +49,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_post.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/server",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"id": self.test_guild_id, "name": "Test Server"}
         )
 
@@ -73,6 +76,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/server",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": self.test_guild_id}
         )
 
@@ -98,6 +102,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_put.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/server",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"id": self.test_guild_id, "name": "Updated Server"}
         )
 
@@ -121,6 +126,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_delete.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/server",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": self.test_guild_id}
         )
 
@@ -151,6 +157,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/club",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": "club-1", "server_id": self.test_guild_id}
         )
 
@@ -174,6 +181,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/club",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": "club-uuid-1"}
         )
 
@@ -205,7 +213,7 @@ class TestBookClubAPI(unittest.TestCase):
         # Test data
         club_data = {
             "name": "New Club",
-            "members": []
+            "owner_member_id": 1
         }
         
         # Call the method
@@ -221,6 +229,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_post.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/club",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json=expected_data
         )
 
@@ -247,6 +256,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_put.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/club",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"id": "club-1", "server_id": self.test_guild_id, **update_data}
         )
 
@@ -270,6 +280,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_delete.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/club",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": "club-1", "server_id": self.test_guild_id}
         )
 
@@ -299,6 +310,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/member",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": 1}
         )
 
@@ -332,6 +344,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_post.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/member",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json=member_data
         )
 
@@ -366,30 +379,8 @@ class TestBookClubAPI(unittest.TestCase):
         mock_put.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/member",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"id": 1, **update_data}
-        )
-
-    @patch('requests.delete')
-    def test_delete_member(self, mock_delete):
-        """Test delete_member method."""
-        # Set up mock response
-        mock_response = Mock()
-        mock_response.json.return_value = {
-            "success": True,
-            "message": "Member deleted successfully"
-        }
-        mock_response.raise_for_status = Mock()
-        mock_delete.return_value = mock_response
-        
-        # Call the method
-        result = self.api.delete_member(1)
-        
-        # Assertions
-        self.assertTrue(result["success"])
-        mock_delete.assert_called_once_with(
-            "http://test-url.supabase.co/functions/v1/member",
-            headers=self.api.headers,
-            params={"id": 1}
         )
 
     @patch('requests.get')
@@ -412,6 +403,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/member",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"discord_id": "123456789"}
         )
 
@@ -440,7 +432,7 @@ class TestBookClubAPI(unittest.TestCase):
             "club": {"id": "club-1", "name": "Test Club"},
             "book": {"id": 1, "title": "Test Book", "author": "Test Author"},
             "due_date": "2025-04-15",
-            "discussions": [{"id": "disc-1", "title": "Chapter 1-3", "date": "2025-04-01"}],
+            "discussions": [{"id": "disc-1", "title": "Chapter 1-3", "scheduled_at": "2025-04-01T18:00:00+00:00"}],
             "shame_list": []
         }
         mock_response.raise_for_status = Mock()
@@ -455,6 +447,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/session",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": "session-1"}
         )
 
@@ -481,7 +474,7 @@ class TestBookClubAPI(unittest.TestCase):
             "book": {"title": "New Book", "author": "Author Name"},
             "due_date": "2025-05-15",
             "discussions": [
-                {"title": "First Discussion", "date": "2025-05-01"}
+                {"title": "First Discussion", "scheduled_at": "2025-05-01T18:00:00+00:00"}
             ]
         }
         
@@ -494,6 +487,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_post.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/session",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json=session_data
         )
 
@@ -530,6 +524,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_put.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/session",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             json={"id": "session-1", **update_data}
         )
 
@@ -553,8 +548,104 @@ class TestBookClubAPI(unittest.TestCase):
         mock_delete.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/session",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": "session-1"}
         )
+
+    @patch('requests.put')
+    def test_finish_session_success(self, mock_put):
+        mock_response = Mock()
+        mock_response.json.return_value = {
+            "success": True,
+            "message": "Session finished",
+            "members_credited": 3,
+        }
+        mock_response.raise_for_status = Mock()
+        mock_put.return_value = mock_response
+
+        result = self.api.finish_session("session-1")
+
+        self.assertTrue(result["success"])
+        self.assertEqual(result["members_credited"], 3)
+        mock_put.assert_called_once_with(
+            "http://test-url.supabase.co/functions/v1/session",
+            headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
+            json={"id": "session-1", "finish": True},
+        )
+
+    @patch('requests.put')
+    def test_finish_session_already_finished(self, mock_put):
+        mock_response = Mock()
+        mock_response.status_code = 400
+        mock_response.text = "Session is already finished"
+        mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
+            "400 Client Error", response=mock_response
+        )
+        mock_put.return_value = mock_response
+
+        with self.assertRaises(ValidationError):
+            self.api.finish_session("session-1")
+
+    @patch('requests.put')
+    def test_finish_session_not_found(self, mock_put):
+        mock_response = Mock()
+        mock_response.status_code = 404
+        mock_response.text = "Not found"
+        mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
+            "404 Client Error", response=mock_response
+        )
+        mock_put.return_value = mock_response
+
+        with self.assertRaises(ResourceNotFoundError):
+            self.api.finish_session("session-1")
+
+    @patch('requests.put')
+    def test_finish_session_auth_error(self, mock_put):
+        mock_response = Mock()
+        mock_response.status_code = 401
+        mock_response.text = "Unauthorized"
+        mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
+            "401 Client Error", response=mock_response
+        )
+        mock_put.return_value = mock_response
+
+        with self.assertRaises(AuthenticationError):
+            self.api.finish_session("session-1")
+
+    @patch('requests.put')
+    def test_update_session_members_success(self, mock_put):
+        mock_response = Mock()
+        mock_response.json.return_value = {"success": True, "message": "Members updated"}
+        mock_response.raise_for_status = Mock()
+        mock_put.return_value = mock_response
+
+        members = [
+            {"member_id": 1, "is_reading": True},
+            {"member_id": 2, "is_reading": False},
+        ]
+        result = self.api.update_session_members("session-1", members)
+
+        self.assertTrue(result["success"])
+        mock_put.assert_called_once_with(
+            "http://test-url.supabase.co/functions/v1/session",
+            headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
+            json={"id": "session-1", "session_members": members},
+        )
+
+    @patch('requests.put')
+    def test_update_session_members_not_found(self, mock_put):
+        mock_response = Mock()
+        mock_response.status_code = 404
+        mock_response.text = "Not found"
+        mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
+            "404 Client Error", response=mock_response
+        )
+        mock_put.return_value = mock_response
+
+        with self.assertRaises(ResourceNotFoundError):
+            self.api.update_session_members("session-1", [])
 
     # Error handling tests
     @patch('requests.get')
@@ -620,6 +711,24 @@ class TestBookClubAPI(unittest.TestCase):
         self.assertIn("server is running", str(context.exception))
 
     @patch('requests.get')
+    def test_timeout(self, mock_get):
+        """Test that a slow API counts as unavailable"""
+        mock_get.side_effect = requests.exceptions.ReadTimeout("Read timed out")
+        with self.assertRaises(ServiceUnavailableError):
+            self.api.get_club("club-1", self.test_guild_id)
+
+    @patch('requests.get')
+    def test_service_unavailable(self, mock_get):
+        """Test temporary outages are told apart from other API errors."""
+        for status_code in (502, 503, 504):
+            with self.subTest(status_code=status_code):
+                mock_response = Mock(status_code=status_code, text="name resolution failed")
+                mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(response=mock_response)
+                mock_get.return_value = mock_response
+                with self.assertRaises(ServiceUnavailableError):
+                    self.api.get_club("club-1", self.test_guild_id)
+
+    @patch('requests.get')
     def test_general_api_error(self, mock_get):
         """Test general API error handling."""
         # Set up mock to raise a 500 error
@@ -661,6 +770,7 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/club",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"discord_channel": "123456789", "server_id": self.test_guild_id}
         )
 
@@ -723,7 +833,8 @@ class TestBookClubAPI(unittest.TestCase):
         self.assertEqual(len(result["servers"]), 2)
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/server",
-            headers=self.api.headers
+            headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT
         )
 
     @patch('requests.get')
@@ -752,123 +863,82 @@ class TestBookClubAPI(unittest.TestCase):
         mock_get.assert_called_once_with(
             "http://test-url.supabase.co/functions/v1/server",
             headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
             params={"id": self.test_guild_id}
         )
 
     # Book endpoint tests
     @patch('requests.get')
     def test_search_books_success(self, mock_get):
-        """Test search_books with valid query."""
+        """Test search_books returns the results of the first page."""
+        results = [{
+            "source": "hardcover",
+            "book_id": None,
+            "hardcover_book_id": 312460,
+            "google_volume_id": None,
+            "title": "Dune",
+            "subtitle": None,
+            "authors": ["Frank Herbert"],
+            "release_year": 1965,
+            "pages": 658,
+            "cover_url": None
+        }]
         mock_response = Mock()
-        mock_response.json.return_value = {
-            "success": True,
-            "books": [
-                {
-                    "external_google_id": "abc123",
-                    "title": "Dune",
-                    "author": "Frank Herbert",
-                    "year": 1965
-                },
-                {
-                    "external_google_id": "def456",
-                    "title": "Foundation",
-                    "author": "Isaac Asimov",
-                    "year": 1951
-                }
-            ],
-            "total": 2
-        }
+        mock_response.json.return_value = {"results": results, "next_cursor": "abc"}
         mock_response.raise_for_status = Mock()
         mock_get.return_value = mock_response
 
-        result = self.api._search_books_sync("dune")
+        result = self.api._search_books_sync(" dune ")
 
-        self.assertEqual(len(result), 2)
-        self.assertEqual(result[0]["title"], "Dune")
-        self.assertEqual(result[0]["external_google_id"], "abc123")
+        self.assertEqual(result, results)
         mock_get.assert_called_once_with(
-            "http://test-url.supabase.co/functions/v1/book",
+            "http://test-url.supabase.co/functions/v1/book-search",
             headers=self.api.headers,
-            params={"q": "dune"}
+            timeout=REQUEST_TIMEOUT,
+            params={"q": "dune", "limit": 25}
         )
 
-    def test_search_books_min_query_length(self):
+    @patch('requests.get')
+    def test_search_books_min_query_length(self, mock_get):
         """Test search_books returns empty list for short query."""
-        result = self.api._search_books_sync("a")
-        self.assertEqual(result, [])
+        self.assertEqual(self.api._search_books_sync("a"), [])
+        self.assertEqual(self.api._search_books_sync(" a "), [])
+        mock_get.assert_not_called()
 
     @patch('requests.post')
-    def test_register_book_success(self, mock_post):
-        """Test register_book creates a new book."""
+    def test_import_book_hardcover(self, mock_post):
+        """Test import_book sends only the Hardcover ID."""
         mock_response = Mock()
-        mock_response.json.return_value = {
-            "success": True,
-            "message": "Book registered successfully",
-            "book": {
-                "id": 42,
-                "title": "Dune",
-                "author": "Frank Herbert",
-                "external_google_id": "abc123",
-                "year": 1965
-            },
-            "created": True
-        }
+        mock_response.json.return_value = {"book": {"id": 42, "title": "Dune"}}
         mock_response.raise_for_status = Mock()
         mock_post.return_value = mock_response
 
-        result = self.api._register_book_sync("Dune", "Frank Herbert", "abc123")
+        result = self.api._import_book_sync(hardcover_book_id=312460)
 
-        self.assertEqual(result["id"], 42)
-        self.assertEqual(result["title"], "Dune")
+        self.assertEqual(result["book"]["id"], 42)
         mock_post.assert_called_once_with(
-            "http://test-url.supabase.co/functions/v1/book",
+            "http://test-url.supabase.co/functions/v1/book-import",
             headers=self.api.headers,
-            json={"title": "Dune", "author": "Frank Herbert", "external_google_id": "abc123"}
+            timeout=REQUEST_TIMEOUT,
+            json={"hardcover_book_id": 312460}
         )
 
     @patch('requests.post')
-    def test_register_book_idempotent(self, mock_post):
-        """Test register_book returns existing book if google_id exists."""
+    def test_import_book_google(self, mock_post):
+        """Test import_book sends only the Google volume ID."""
         mock_response = Mock()
-        mock_response.json.return_value = {
-            "success": True,
-            "message": "Book already registered",
-            "book": {
-                "id": 42,
-                "title": "Dune",
-                "author": "Frank Herbert",
-                "external_google_id": "abc123"
-            },
-            "created": False
-        }
+        mock_response.json.return_value = {"book": {"id": 43, "title": "Foundation"}}
         mock_response.raise_for_status = Mock()
         mock_post.return_value = mock_response
 
-        result = self.api._register_book_sync("Dune", "Frank Herbert", "abc123")
+        result = self.api._import_book_sync(google_volume_id="abc_12-3")
 
-        self.assertEqual(result["id"], 42)
-        self.assertFalse(result.get("created", False))
-
-    @patch('requests.post')
-    def test_register_book_no_google_id(self, mock_post):
-        """Test register_book without external_google_id."""
-        mock_response = Mock()
-        mock_response.json.return_value = {
-            "success": True,
-            "message": "Book registered successfully",
-            "book": {"id": 43, "title": "Foundation", "author": "Asimov"},
-            "created": True
-        }
-        mock_response.raise_for_status = Mock()
-        mock_post.return_value = mock_response
-
-        result = self.api._register_book_sync("Foundation", "Asimov")
-
-        self.assertEqual(result["id"], 43)
+        self.assertEqual(result["book"]["id"], 43)
         mock_post.assert_called_once_with(
-            "http://test-url.supabase.co/functions/v1/book",
+            "http://test-url.supabase.co/functions/v1/book-import",
             headers=self.api.headers,
-            json={"title": "Foundation", "author": "Asimov"}
+            timeout=REQUEST_TIMEOUT,
+            json={"google_volume_id": "abc_12-3"}
         )
 
     # Error handling tests
@@ -942,16 +1012,18 @@ class TestBookClubAPI(unittest.TestCase):
         self.assertIn("Connection error", str(context.exception))
 
     @patch('requests.post')
-    def test_register_book_validation_error(self, mock_post):
-        """Test register_book with invalid data raises ValidationError."""
-        mock_response = Mock()
-        mock_response.status_code = 400
-        mock_response.text = "Title is required"
-        mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(response=mock_response)
-        mock_post.return_value = mock_response
+    def test_import_book_errors(self, mock_post):
+        """Test import_book raises the right exception for each failure."""
+        for status_code, expected in [(404, ResourceNotFoundError), (503, APIError)]:
+            with self.subTest(status_code=status_code):
+                mock_response = Mock()
+                mock_response.status_code = status_code
+                mock_response.text = "error"
+                mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(response=mock_response)
+                mock_post.return_value = mock_response
 
-        with self.assertRaises(ValidationError):
-            self.api._register_book_sync("", "Author")  # Empty title
+                with self.assertRaises(expected):
+                    self.api._import_book_sync(hardcover_book_id=1)
 
     @patch('requests.get')
     def test_search_books_connection_error(self, mock_get):
@@ -994,18 +1066,6 @@ class TestBookClubAPI(unittest.TestCase):
 
         self.assertEqual(result["member"]["name"], "Jane Doe")
 
-    @patch('requests.delete')
-    def test_delete_member_success(self, mock_delete):
-        """Test delete_member."""
-        mock_response = Mock()
-        mock_response.json.return_value = {"success": True, "message": "Member deleted"}
-        mock_response.raise_for_status = Mock()
-        mock_delete.return_value = mock_response
-
-        result = self.api.delete_member(1)
-
-        self.assertTrue(result["success"])
-
     @patch('requests.get')
     def test_find_club_in_channel_not_found(self, mock_get):
         """Test find_club_in_channel returns None when not found."""
@@ -1043,58 +1103,100 @@ class TestBookClubAPI(unittest.TestCase):
         self.assertEqual(result[0]["title"], "Dune")
         mock_sync.assert_called_once_with("dune")
 
-    @patch.object(BookClubAPI, '_register_book_sync')
-    def test_register_book_async_with_optional_params(self, mock_sync):
-        """Test register_book async wrapper with optional parameters."""
-        mock_sync.return_value = {"id": 42, "title": "Dune", "edition": "First"}
+    @patch.object(BookClubAPI, '_import_book_sync')
+    def test_import_book_async(self, mock_sync):
+        """Test import_book async wrapper."""
+        mock_sync.return_value = {"book": {"id": 42}}
 
-        result = asyncio.run(self.api.register_book(
-            "Dune",
-            "Frank Herbert",
-            "abc123",
-            edition="First",
-            year=1965,
-            isbn="123-456",
-            page_count=688,
-            image_url="https://example.com/dune.jpg"
-        ))
+        result = asyncio.run(self.api.import_book(google_volume_id="abc123"))
 
-        self.assertEqual(result["title"], "Dune")
-        self.assertEqual(result["edition"], "First")
-        mock_sync.assert_called_once_with(
-            "Dune", "Frank Herbert", "abc123", "First", 1965, "123-456", 688, "https://example.com/dune.jpg"
-        )
+        self.assertEqual(result["book"]["id"], 42)
+        mock_sync.assert_called_once_with(None, "abc123")
 
     @patch('requests.post')
-    def test_register_book_sync_with_optional_params(self, mock_post):
-        """Test _register_book_sync with optional parameters."""
+    def test_create_discussion(self, mock_post):
+        """Test create_discussion with valid data."""
         mock_response = Mock()
         mock_response.json.return_value = {
-            "book": {"id": 42, "title": "Foundation", "year": 1951}
+            "id": "discussion-new",
+            "session_id": "session-1",
+            "title": "Chapters 1-3",
+            "scheduled_at": "2025-05-01T18:00:00+00:00",
+            "location": "Library"
         }
         mock_response.raise_for_status = Mock()
         mock_post.return_value = mock_response
 
-        result = self.api._register_book_sync(
-            "Foundation",
-            "Isaac Asimov",
-            "xyz789",
-            edition="Original",
-            year=1951,
-            isbn="978-0-553",
-            page_count=255,
-            image_url="https://example.com/foundation.jpg"
+        discussion_data = {
+            "session_id": "session-1",
+            "title": "Chapters 1-3",
+            "scheduled_at": "2025-05-01T18:00:00+00:00",
+            "location": "Library"
+        }
+
+        result = self.api.create_discussion(discussion_data)
+
+        self.assertEqual(result["id"], "discussion-new")
+        self.assertEqual(result["title"], "Chapters 1-3")
+        mock_post.assert_called_once_with(
+            "http://test-url.supabase.co/functions/v1/discussion",
+            headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
+            json=discussion_data
         )
 
-        self.assertEqual(result["title"], "Foundation")
-        self.assertEqual(result["year"], 1951)
-        mock_post.assert_called_once()
-        call_args = mock_post.call_args[1]['json']
-        self.assertEqual(call_args['edition'], "Original")
-        self.assertEqual(call_args['year'], 1951)
-        self.assertEqual(call_args['isbn'], "978-0-553")
-        self.assertEqual(call_args['page_count'], 255)
-        self.assertEqual(call_args['image_url'], "https://example.com/foundation.jpg")
+    @patch('requests.post')
+    def test_create_discussion_session_not_found(self, mock_post):
+        """Test create_discussion when the parent session doesn't exist."""
+        mock_response = Mock()
+        mock_response.status_code = 404
+        mock_response.text = "Session not found"
+        mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
+            "404 Client Error", response=mock_response
+        )
+        mock_post.return_value = mock_response
+
+        with self.assertRaises(ResourceNotFoundError):
+            self.api.create_discussion({"session_id": "missing-session", "title": "Chapters 1-3", "scheduled_at": "2025-05-01T18:00:00+00:00"})
+
+    @patch('requests.put')
+    def test_update_discussion(self, mock_put):
+        """Test update_discussion with valid data."""
+        mock_response = Mock()
+        mock_response.json.return_value = {
+            "id": "discussion-123",
+            "title": "Updated Discussion",
+            "scheduled_at": "2025-05-10T18:00:00+00:00",
+            "location": "Online"
+        }
+        mock_response.raise_for_status = Mock()
+        mock_put.return_value = mock_response
+
+        update_data = {"title": "Updated Discussion", "scheduled_at": "2025-05-10T18:00:00+00:00", "location": "Online"}
+
+        result = self.api.update_discussion("discussion-123", update_data)
+
+        self.assertEqual(result["title"], "Updated Discussion")
+        mock_put.assert_called_once_with(
+            "http://test-url.supabase.co/functions/v1/discussion",
+            headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
+            json={"id": "discussion-123", **update_data}
+        )
+
+    @patch('requests.put')
+    def test_update_discussion_not_found(self, mock_put):
+        """Test update_discussion when the discussion doesn't exist."""
+        mock_response = Mock()
+        mock_response.status_code = 404
+        mock_response.text = "Discussion not found"
+        mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
+            "404 Client Error", response=mock_response
+        )
+        mock_put.return_value = mock_response
+
+        with self.assertRaises(ResourceNotFoundError):
+            self.api.update_discussion("missing-discussion", {"title": "New Title"})
 
     @patch('requests.delete')
     def test_delete_discussion_success(self, mock_delete):
@@ -1107,7 +1209,41 @@ class TestBookClubAPI(unittest.TestCase):
         result = self.api.delete_discussion("discussion-123")
 
         self.assertTrue(result["success"])
-        mock_delete.assert_called_once()
+        mock_delete.assert_called_once_with(
+            "http://test-url.supabase.co/functions/v1/discussion",
+            headers=self.api.headers,
+            timeout=REQUEST_TIMEOUT,
+            params={"id": "discussion-123"}
+        )
+
+    @patch('requests.delete')
+    def test_delete_discussion_empty_response_body(self, mock_delete):
+        """Test delete_discussion when the API returns a 204 with no body."""
+        mock_response = Mock()
+        mock_response.status_code = 204
+        mock_response.content = b""
+        mock_response.raise_for_status = Mock()
+        mock_delete.return_value = mock_response
+
+        result = self.api.delete_discussion("discussion-123")
+
+        self.assertTrue(result["success"])
+        self.assertEqual(result["message"], "Discussion deleted successfully")
+        mock_response.json.assert_not_called()
+
+    @patch('requests.delete')
+    def test_delete_discussion_not_found(self, mock_delete):
+        """Test delete_discussion when the discussion doesn't exist."""
+        mock_response = Mock()
+        mock_response.status_code = 404
+        mock_response.text = "Discussion not found"
+        mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
+            "404 Client Error", response=mock_response
+        )
+        mock_delete.return_value = mock_response
+
+        with self.assertRaises(ResourceNotFoundError):
+            self.api.delete_discussion("missing-discussion")
 
     @patch('requests.post')
     def test_create_club_connection_error(self, mock_post):

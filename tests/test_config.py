@@ -22,55 +22,51 @@ class TestBotConfig(unittest.TestCase):
         os.environ.update(self.original_env)
 
     @patch('config.load_dotenv')  # Prevents .env file loading
-    @patch('builtins.print')      # Captures print statements
     @patch.dict(os.environ, {     # Sets mock environment variables
         "ENV": "dev",
         "DEV_TOKEN": "dev_test_token",
         "TOKEN": "prod_test_token",
-        "KEY_OPEN_AI": "test_openai_key",
         "DEV_SUPABASE_URL": "dev_test_url",
         "DEV_SUPABASE_KEY": "dev_test_key",
         "SUPABASE_URL": "prod_test_url",
         "SUPABASE_KEY": "prod_test_key"
     }, clear=True)
-    def test_init_development_mode(self, mock_print, mock_load_dotenv):
+    def test_init_development_mode(self, mock_load_dotenv):
         """Test complete development mode configuration"""
         # Prevent .env file loading
         mock_load_dotenv.return_value = True
 
-        config = BotConfig()
+        with self.assertLogs("book_club_bot", level="INFO") as logs:
+            config = BotConfig()
 
         # Verify dev mode settings
         self.assertEqual(config.ENV, "dev")
         self.assertEqual(config.TOKEN, "dev_test_token")
         self.assertEqual(config.SUPABASE_URL, "dev_test_url")
         self.assertEqual(config.SUPABASE_KEY, "dev_test_key")
-        self.assertEqual(config.KEY_OPENAI, "test_openai_key")
 
         # Verify debug output was printed
-        mock_print.assert_any_call("[DEBUG] ~~~~~~~~~~~~ Running in development mode ~~~~~~~~~~~~")
+        self.assertIn("Running in development mode", [r.getMessage() for r in logs.records])
 
     @patch('config.load_dotenv')
-    @patch('builtins.print')
     @patch.dict(os.environ, {
         "ENV": "dev",
-        "DEV_TOKEN": "dev_test_token",
-        "KEY_OPEN_AI": "test_openai_key"
+        "DEV_TOKEN": "dev_test_token"
     }, clear=True)
-    def test_init_development_mode_duplicate(self, mock_print, mock_load_dotenv):
+    def test_init_development_mode_duplicate(self, mock_load_dotenv):
         """Test configuration initialization in development mode (second variant)"""
         # Prevent .env file loading
         mock_load_dotenv.return_value = True
 
-        config = BotConfig()
+        with self.assertLogs("book_club_bot", level="INFO") as logs:
+            config = BotConfig()
 
         # Verify dev mode settings
         self.assertEqual(config.ENV, "dev")
         self.assertEqual(config.TOKEN, "dev_test_token")
-        self.assertEqual(config.KEY_OPENAI, "test_openai_key")
 
         # Verify debug output
-        mock_print.assert_any_call("[DEBUG] ~~~~~~~~~~~~ Running in development mode ~~~~~~~~~~~~")
+        self.assertIn("Running in development mode", [r.getMessage() for r in logs.records])
 
     def test_init_missing_token_simulated(self):
         """Simulate testing configuration validation with missing token
@@ -83,7 +79,7 @@ class TestBotConfig(unittest.TestCase):
         print("Skipping token validation test - environment variables can't be effectively controlled")
         
         # In a properly isolated test environment, this would be the approach:
-        # with patch.dict(os.environ, {"KEY_WEATHER": "test", "KEY_OPEN_AI": "test"}, clear=True):
+        # with patch.dict(os.environ, {"KEY_WEATHER": "test"}, clear=True):
         #     with self.assertRaises(ValueError) as context:
         #         BotConfig()
         #     self.assertIn("TOKEN environment variable is not set", str(context.exception))
@@ -99,31 +95,26 @@ class TestBotConfig(unittest.TestCase):
         print("Skipping dev token validation test - environment variables can't be effectively controlled")
         
         # In a properly isolated test environment, this would be the approach:
-        # with patch.dict(os.environ, {"ENV": "dev", "KEY_WEATHER": "test", "KEY_OPEN_AI": "test"}, clear=True):
+        # with patch.dict(os.environ, {"ENV": "dev", "KEY_WEATHER": "test"}, clear=True):
         #     with self.assertRaises(ValueError) as context:
         #         BotConfig()
         #     self.assertIn("TOKEN environment variable is not set", str(context.exception))
 
     @patch('config.load_dotenv')
-    @patch('builtins.print')
     @patch.dict(os.environ, {
         "TOKEN": "test_token",
         "SUPABASE_URL": "test_url",
-        "SUPABASE_KEY": "test_key",
-        "KEY_OPEN_AI": "test_openai_key"
+        "SUPABASE_KEY": "test_key"
     }, clear=True)
-    def test_debug_print(self, mock_print, mock_load_dotenv):
-        """Test debug information printing"""
-        config = BotConfig()
+    def test_log_settings(self, mock_load_dotenv):
+        """Test which settings are reported as present, without their values"""
+        with self.assertLogs("book_club_bot", level="INFO") as logs:
+            BotConfig()
 
-        # Verify debug printing was called
-        # Should have 2 prints from _debug_print (TOKEN and KEY_OPENAI)
-        self.assertEqual(mock_print.call_count, 2)
-
-        # Check the debug output contains the right information
-        debug_output = [call.args[0] for call in mock_print.call_args_list if isinstance(call.args[0], str)]
-        self.assertTrue(any("TOKEN: SET" in arg for arg in debug_output))
-        self.assertTrue(any("KEY_OPENAI: SET" in arg for arg in debug_output))
+        self.assertEqual(
+            [r.getMessage() for r in logs.records],
+            ["TOKEN: SET", "SENTRY_DSN: NOT SET"]
+        )
 
 if __name__ == '__main__':
     unittest.main()

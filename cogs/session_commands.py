@@ -1,11 +1,15 @@
 """
 Session-related commands (book, due_date, session, discussions)
 """
+import asyncio
+
 import discord
 from discord import app_commands
 
+from utils.datetime_helpers import to_discord_timestamp
+
 from utils.embeds import create_embed
-from api.bookclub_api import ResourceNotFoundError
+from api.bookclub_api import NoClubInChannelError
 
 def setup_session_commands(bot):
     """
@@ -18,32 +22,24 @@ def setup_session_commands(bot):
         """
         Helper function to get active session data
         """
-        # Ensure we're in a guild
-        if not interaction.guild_id:
-            await interaction.followup.send("❌ This command can only be used in a Discord server, not in DMs.")
-            return None, None
-        
         guild_id = str(interaction.guild_id)
         channel_id = str(interaction.channel_id)
         
         # Find the club associated with this Discord channel
-        club_data = bot.api.find_club_in_channel(channel_id, guild_id)
+        club_data = await asyncio.to_thread(bot.api.find_club_in_channel, channel_id, guild_id)
         
         if not club_data:
-            print(f"[ERROR] No club found in channel {channel_id} for guild {guild_id}")
             # Raise an exception that the bot's error handler will catch
-            raise ResourceNotFoundError(f"No book club found in channel {channel_id}")
+            raise NoClubInChannelError(f"No book club found in channel {channel_id}")
         
         # Check if there's an active session
         if not club_data.get('active_session'):
-            print(f"[INFO] No active session for club {club_data['name']} in guild {guild_id}")
             # This isn't really an error, so we'll handle it directly with a friendly message
             await interaction.followup.send(
                 f"There is no active reading session for **{club_data['name']}** right now."
             )
             return None, None
             
-        print(f"[INFO] Found active session for club {club_data['name']} in channel {channel_id}")
         return club_data, club_data['active_session']
 
     @bot.tree.command(name="book", description="Show current book details")
@@ -51,7 +47,7 @@ def setup_session_commands(bot):
     async def book_command(interaction: discord.Interaction):
         if not interaction.guild_id:
             await interaction.response.send_message(
-                "❌ This command can only be used in a Discord server, not in DMs.", 
+                "This command only works in a Discord server, not in DMs.",
                 ephemeral=True
             )
             return
@@ -66,13 +62,13 @@ def setup_session_commands(bot):
         book = session['book']
         
         embed = create_embed(
-            title="📚 Current Book",
+            title="Current book",
             description=f"**{book['title']}**",
             color_key="info",
             fields=[
                 {"name": "Author", "value": f"{book['author']}"}
             ],
-            footer="Happy reading! 📖"
+            footer="Happy reading."
         )
         
         # Add extra book details if available
@@ -82,14 +78,13 @@ def setup_session_commands(bot):
             embed.add_field(name="Edition", value=book['edition'], inline=True)
             
         await interaction.followup.send(embed=embed)
-        print(f"[SUCCESS] Sent book command response: [Server: {club_data['server_id']}, Club: {club_data['id']}]")
 
     @bot.tree.command(name="due_date", description="Show the session's due date")
     @app_commands.guild_only()
     async def due_date_command(interaction: discord.Interaction):
         if not interaction.guild_id:
             await interaction.response.send_message(
-                "❌ This command can only be used in a Discord server, not in DMs.", 
+                "This command only works in a Discord server, not in DMs.",
                 ephemeral=True
             )
             return
@@ -103,19 +98,18 @@ def setup_session_commands(bot):
         due_date = session['due_date']
         
         embed = create_embed(
-            title="📅 Due Date",
-            description=f"Session due date: **{due_date}**",
+            title="Due date",
+            description=f"This session is due on **{due_date}**." if due_date else "This session has no due date.",
             color_key="warning"
         )
         await interaction.followup.send(embed=embed)
-        print(f"[SUCCESS] Sent due_date command response: [Server: {club_data['server_id']}, Club: {club_data['id']}]")
 
     @bot.tree.command(name="session", description="Show current session details")
     @app_commands.guild_only()
     async def session_command(interaction: discord.Interaction):
         if not interaction.guild_id:
             await interaction.response.send_message(
-                "❌ This command can only be used in a Discord server, not in DMs.", 
+                "This command only works in a Discord server, not in DMs.",
                 ephemeral=True
             )
             return
@@ -140,8 +134,8 @@ def setup_session_commands(bot):
                 "inline": True
             },
             {
-                "name": "Due Date",
-                "value": f"{session['due_date']}",
+                "name": "Due date",
+                "value": session['due_date'] or "Not set",
                 "inline": False
             }
         ]
@@ -155,20 +149,19 @@ def setup_session_commands(bot):
             })
         
         embed = create_embed(
-            title="📚 Current Session Details",
+            title="Current session",
             color_key="info",
             fields=fields,
-            footer="Keep reading! 📖"
+            footer="Happy reading."
         )
         await interaction.followup.send(embed=embed)
-        print(f"[SUCCESS] Sent session command response: [Server: {club_data['server_id']}, Club: {club_data['id']}]")
 
     @bot.tree.command(name="discussions", description="Show the session's discussion details")
     @app_commands.guild_only()
     async def discussions_command(interaction: discord.Interaction):
         if not interaction.guild_id:
             await interaction.response.send_message(
-                "❌ This command can only be used in a Discord server, not in DMs.", 
+                "This command only works in a Discord server, not in DMs.",
                 ephemeral=True
             )
             return
@@ -185,54 +178,24 @@ def setup_session_commands(bot):
             return
             
         discussions = session['discussions']
-        
-        # Sort discussions by date
-        discussions.sort(key=lambda x: x['date'])
-        
+
+        # Sort discussions by scheduled time
+        discussions.sort(key=lambda x: x['scheduled_at'])
+
         # Create fields for each discussion
         fields = []
         for i, discussion in enumerate(discussions):
+            formatted_when = to_discord_timestamp(discussion['scheduled_at'])
             fields.append({
                 "name": f"Discussion {i+1}: {discussion['title']}",
-                "value": f"**Date**: {discussion['date']}\n**Location**: {discussion.get('location', 'TBD')}",
+                "value": f"**When**: {formatted_when}\n**Location**: {discussion.get('location', 'TBD')}",
                 "inline": False
             })
         
         embed = create_embed(
-            title="📚 Book Discussion Details",
+            title="Discussions",
             color_key="info",
             fields=fields,
-            footer="Don't stop reading! 📖"
+            footer="Happy reading."
         )
         await interaction.followup.send(embed=embed)
-        print(f"[SUCCESS] Sent discussions command response: [Server: {club_data['server_id']}, Club: {club_data['id']}]")
-    
-    @bot.tree.command(name="book_summary", description="Let me provide a summary of the active book")
-    @app_commands.guild_only()
-    async def booksummary_command(interaction: discord.Interaction):
-        """Ask OpenAI for a summary of the active book."""
-        if not interaction.guild_id:
-            await interaction.response.send_message(
-                "❌ This command can only be used in a Discord server, not in DMs.", 
-                ephemeral=True
-            )
-            return
-        await interaction.response.defer()
-        
-        # Get active session data
-        club_data, session = await _get_active_session(interaction)
-        if not session:
-            return
-            
-        book_title = session['book']['title']
-        
-        response = await bot.openai_service.get_response(
-            f"What is {book_title} about?"
-        )
-        embed = create_embed(
-            title="🤖 Book Summary",
-            description=response,
-            color_key="info"
-        )
-        await interaction.followup.send(embed=embed)
-        print(f"[SUCCESS] Sent book summary command response: [Server: {club_data['server_id']}, Club: {club_data['id']}]")
