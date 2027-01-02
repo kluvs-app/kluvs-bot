@@ -221,6 +221,21 @@ class TestMessageHandler(unittest.IsolatedAsyncioTestCase):
         on_member_join = self.handlers['on_member_join']
         await on_member_join(member)
 
+    async def test_on_member_join_club_lookup_fails(self):
+        """Test a failed club lookup is logged and reported, without a welcome message"""
+        member = MagicMock()
+        member.guild.id = 111111
+        error = RuntimeError("lookup failed")
+        self.bot.api.get_server_clubs.side_effect = error
+
+        with patch("events.message_handler.report_error") as mock_report, \
+                self.assertLogs("book_club_bot", level="ERROR") as logs:
+            await self.handlers["on_member_join"](member)
+
+        self.assertIn("Club lookup failed", logs.output[0])
+        mock_report.assert_called_once_with(error, event="on_member_join", guild_id=111111)
+        self.bot.get_channel.assert_not_called()
+
     async def test_on_guild_join_sends_welcome_to_system_channel(self):
         """Welcome embed is posted to guild.system_channel when available."""
         guild = MagicMock()

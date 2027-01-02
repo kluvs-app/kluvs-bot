@@ -1056,6 +1056,22 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
                 due_date="2026-06-15"
             )
 
+    async def test_session_create_without_book_details(self):
+        """A failed details lookup doesn't stop the session from being created"""
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.search_books = AsyncMock(side_effect=APIError("search failed"))
+        self.bot.api.register_book = AsyncMock(return_value={"id": 42})
+        with self.assertLogs("book_club_bot", level="WARNING") as logs:
+            await self.commands["session_create"]["func"](
+                interaction,
+                book="gid-123|Dune|Frank Herbert",
+                due_date="2026-06-15"
+            )
+        self.assertIn("Book details lookup failed", logs.output[0])
+        self.bot.api.register_book.assert_awaited_once_with("Dune", "Frank Herbert", external_google_id="gid-123")
+        self.bot.api.create_session.assert_called_once()
+
     async def test_session_create_invalid_date_format(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
@@ -1917,6 +1933,28 @@ class TestDiscussionSync(unittest.IsolatedAsyncioTestCase):
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
         self.assertIn("Manage Events", interaction.followup.send.call_args.args[0])
+
+    async def test_sync_reports_events_that_could_not_be_created(self):
+        """One discussion failing doesn't stop the others"""
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        third = {"id": "disc-3", "title": "Epilogue", "scheduled_at": "2026-06-29T18:00:00+00:00"}
+        self.bot.api.get_session.return_value = {"discussions": self.discussions + [third]}
+        interaction.guild.fetch_scheduled_events = AsyncMock(return_value=[])
+        http_error = discord.HTTPException(MagicMock(), "Bad Request")
+        interaction.guild.create_scheduled_event = AsyncMock(
+            side_effect=[discord.Forbidden(MagicMock(), "Missing Permissions"), http_error, None]
+        )
+        with patch("cogs.admin_commands.report_error") as mock_report, \
+                self.assertLogs("book_club_bot", level="ERROR"):
+            await self.commands["discussion_sync"]["func"](interaction)
+        description = interaction.followup.send.call_args.kwargs["embed"].description
+        self.assertIn("Chapters 1-5 (the bot is missing **Manage Events** permission)", description)
+        self.assertIn("Chapters 6-10 (Discord couldn't create the event)", description)
+        self.assertIn("Created 1 event(s): **Epilogue**", description)
+        self.assertNotIn("Bad Request", description)
+        # Missing permissions are for the server to fix, so only the other error is reported
+        mock_report.assert_called_once_with(http_error, command="discussion_sync", guild_id="888")
 
     async def test_sync_api_error_on_get_session(self):
         interaction = _make_interaction(user_id="111")
