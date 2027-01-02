@@ -2,10 +2,11 @@
 Tests for admin commands (slash command version)
 """
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch, MagicMock, AsyncMock
 import discord
 
-from cogs.admin_commands import setup_admin_commands
+from cogs.admin_commands import setup_admin_commands, timezone_autocomplete
 from api.bookclub_api import APIError, ResourceNotFoundError
 from version import __version__
 
@@ -67,7 +68,21 @@ def _make_interaction(*, is_owner=True, user_id="111", channel_id="999", guild_i
     interaction.guild.id = int(guild_id)
     interaction.guild.name = "Test Server"
     interaction.guild.owner = interaction.user if is_owner else MagicMock()
+    interaction.guild.fetch_scheduled_events = AsyncMock(return_value=[])
     return interaction
+
+
+def _make_event(discussion_id):
+    """Creates a one-hour Discord event linked to a discussion."""
+    start = datetime(2026, 6, 1, 18, tzinfo=timezone.utc)
+    return MagicMock(
+        description=f"Book club discussion: Part 1\ndiscussion_id:{discussion_id}",
+        start_time=start,
+        end_time=start + timedelta(hours=1),
+        entity_type=discord.EntityType.external,
+        edit=AsyncMock(),
+        delete=AsyncMock(),
+    )
 
 
 def _club_with_admin(user_id, club_id="club-1", session_id="sess-1"):
@@ -413,6 +428,13 @@ class TestServerCommands(unittest.IsolatedAsyncioTestCase):
             self.assertIn("We couldn't", interaction.followup.send.call_args.args[0])
         else:
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+
+    async def test_server_delete_with_clubs(self):
+        interaction = _make_interaction()
+        self.bot.api.delete_server.side_effect = APIError("Cannot delete server with existing clubs.")
+        with patch.object(discord.ui.View, "wait", _auto_confirm()):
+            await self.commands["server_delete"]["func"](interaction)
+        self.assertIn("/club_delete", interaction.followup.send.call_args.kwargs["embed"].description)
 
     async def test_server_delete_cancelled(self):
         interaction = _make_interaction()
@@ -1518,6 +1540,41 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
         self.assertIn("discussion_id:disc-new", call_kwargs["description"])
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
 
+    async def test_discussion_add_timezone(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.create_discussion.return_value = {"id": "disc-new"}
+        interaction.guild.create_scheduled_event = AsyncMock()
+        await self.commands["discussion_add"]["func"](
+            interaction, title="Intro", date="2026-06-01", time="18:00", timezone="america/new york"
+        )
+        # New York is 4 hours behind UTC in June
+        expected = datetime(2026, 6, 1, 22, tzinfo=timezone.utc)
+        self.assertEqual(self.bot.api.create_discussion.call_args.args[0]["scheduled_at"], expected.isoformat())
+        self.assertEqual(interaction.guild.create_scheduled_event.call_args.kwargs["start_time"], expected)
+        description = interaction.followup.send.call_args.kwargs["embed"].description
+        self.assertIn(f"<t:{int(expected.timestamp())}:F>", description)
+
+    async def test_unknown_timezone(self):
+        self.bot.api.find_club_in_channel.return_value = self.club
+        cases = [
+            ("discussion_add", {"title": "Intro", "date": "2026-06-01"}),
+            ("discussion_update", {"discussion_id": "disc-1"}),
+        ]
+        for command, arguments in cases:
+            with self.subTest(command=command):
+                interaction = _make_interaction(user_id="111")
+                await self.commands[command]["func"](interaction, time="18:00", timezone="Narnia", **arguments)
+                self.assertIn("don't know that time zone", interaction.followup.send.call_args.args[0])
+        self.bot.api.create_discussion.assert_not_called()
+        self.bot.api.update_discussion.assert_not_called()
+
+    async def test_timezone_autocomplete(self):
+        choices = await timezone_autocomplete(None, "new york")
+        self.assertEqual([c.value for c in choices], ["America/New_York"])
+        self.assertIn("UTC", [c.value for c in await timezone_autocomplete(None, "")])
+        self.assertEqual(len(await timezone_autocomplete(None, "america")), 25)
+
     async def test_discussion_add_embeds_id_in_event_description(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
@@ -1707,6 +1764,34 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
             {"title": "Chapters 1-5", "scheduled_at": "2026-07-04T20:30:00+00:00", "location": "Discord"}
         )
 
+    async def test_discussion_update_timezone(self):
+        """The date that isn't given is kept as it is in the chosen time zone"""
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        # 18:00 UTC on June 1 is already June 2 in Tokyo
+        self.bot.api.get_session.return_value = self.session_with_discussions
+        await self.commands["discussion_update"]["func"](
+            interaction, discussion_id="disc-1", time="19:00", timezone="Asia/Tokyo"
+        )
+        self.assertEqual(
+            self.bot.api.update_discussion.call_args.args[1]["scheduled_at"], "2026-06-02T10:00:00+00:00"
+        )
+
+    async def test_discussion_update_moves_event(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.get_session.return_value = self.session_with_discussions
+        event, other_event = _make_event("disc-1"), _make_event("disc-2")
+        interaction.guild.fetch_scheduled_events.return_value = [event, other_event]
+        await self.commands["discussion_update"]["func"](
+            interaction, discussion_id="disc-1", time="20:00", location="Library"
+        )
+        start = datetime(2026, 6, 1, 20, tzinfo=timezone.utc)
+        event.edit.assert_awaited_once_with(
+            name="Chapters 1-5", start_time=start, end_time=start + timedelta(hours=1), location="Library"
+        )
+        other_event.edit.assert_not_called()
+
     async def test_discussion_update_invalid_time(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
@@ -1825,6 +1910,48 @@ class TestDiscussionCommands(unittest.IsolatedAsyncioTestCase):
             await self.commands["discussion_delete"]["func"](interaction, discussion_id="disc-1")
         self.bot.api.delete_discussion.assert_called_once_with("disc-1")
         self.assertIn("embed", interaction.followup.send.call_args.kwargs)
+
+    async def test_deleting_removes_discord_events(self):
+        """Every way of deleting discussions also removes their events, and no others"""
+        self.club["active_session"]["discussions"] = [{"id": "disc-1"}]
+        self.bot.api.find_club_in_channel.return_value = self.club
+        cases = [
+            ("discussion_delete", {"discussion_id": "disc-1"}),
+            ("session_delete", {}),
+            ("session_update", {"book": "kluvs:42"}),
+            ("club_delete", {}),
+        ]
+        for command, arguments in cases:
+            with self.subTest(command=command), patch.object(discord.ui.View, "wait", _auto_confirm()):
+                interaction = _make_interaction(user_id="111")
+                event, other_event = _make_event("disc-1"), _make_event("disc-2")
+                unrelated_event = MagicMock(description=None, delete=AsyncMock())
+                interaction.guild.fetch_scheduled_events.return_value = [event, other_event, unrelated_event]
+                await self.commands[command]["func"](interaction, **arguments)
+                event.delete.assert_awaited_once_with()
+                other_event.delete.assert_not_called()
+                unrelated_event.delete.assert_not_called()
+
+    async def test_discussion_delete_event_errors(self):
+        """The discussion is deleted even if its event can't be"""
+        self.bot.api.find_club_in_channel.return_value = self.club
+        cases = [
+            (discord.Forbidden(MagicMock(), "Missing Permissions"), "Manage Events", 0),
+            (discord.HTTPException(MagicMock(), "Bad Request"), "from the server's events", 1),
+        ]
+        for error, message, reports in cases:
+            with self.subTest(message=message), \
+                    patch.object(discord.ui.View, "wait", _auto_confirm()), \
+                    patch("cogs.admin_commands.report_error") as mock_report:
+                interaction = _make_interaction(user_id="111")
+                event = _make_event("disc-1")
+                event.delete.side_effect = error
+                interaction.guild.fetch_scheduled_events.return_value = [event]
+                await self.commands["discussion_delete"]["func"](interaction, discussion_id="disc-1")
+                description = interaction.followup.send.call_args.kwargs["embed"].description
+                self.assertIn("has been removed", description)
+                self.assertIn(message, description)
+                self.assertEqual(mock_report.call_count, reports)
 
     async def test_discussion_delete_cancelled(self):
         interaction = _make_interaction(user_id="111")

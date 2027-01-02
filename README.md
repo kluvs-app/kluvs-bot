@@ -44,7 +44,7 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 - `/setup` — First-run wizard: register server and create a club
 - `/server_register` — Register this Discord server
 - `/server_update` — Update server name
-- `/server_delete` — Delete server and all data
+- `/server_delete` — Remove this server's registration
 
 **Club Management:**
 - `/club_create` — Create a new book club
