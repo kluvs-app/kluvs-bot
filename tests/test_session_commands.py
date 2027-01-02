@@ -295,6 +295,24 @@ class TestSessionCommands(unittest.IsolatedAsyncioTestCase):
         # Verify error message was sent
         interaction.response.send_message.assert_called_once()
 
+    async def test_session_command_no_guild(self):
+        """Test the session command when not in a guild"""
+        interaction = AsyncMock(guild_id=None)
+        await self.commands['session']['func'](interaction)
+        self.assertIn("not in DMs", interaction.response.send_message.call_args.args[0])
+        self.bot.api.find_club_in_channel.assert_not_called()
+
+    async def test_no_active_session(self):
+        """Test the other commands when the club has no active session"""
+        self.bot.api.find_club_in_channel.return_value['active_session'] = None
+        for name in ('due_date', 'session', 'discussions'):
+            with self.subTest(command=name):
+                interaction = AsyncMock()
+                await self.commands[name]['func'](interaction)
+                interaction.followup.send.assert_called_once_with(
+                    "There is no active reading session for **Test Book Club** right now."
+                )
+
     async def test_no_due_date(self):
         """Test the replies for a session without a due date"""
         self.bot.api.find_club_in_channel.return_value['active_session']['due_date'] = None

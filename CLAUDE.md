@@ -1,110 +1,63 @@
-# CLAUDE.md - Kluvs Discord Bot
+# CLAUDE.md
 
-## Quick Start
+## What this repo is
 
-**Core files:**
-- `bot.py::BookClubBot` — Main bot
-- `cogs/` — Commands (general, session, admin)
-- `api/bookclub_api.py` — Supabase API client
-- `config.py::BotConfig` — Configuration
-- `tests/` — Unit tests
+The Kluvs Discord bot: Python and `discord.py`, using slash commands. It has no database of its own. Everything goes through the Kluvs API (Supabase Edge Functions in `kluvs-backend`), whose contract lives in `kluvs-api`.
 
-**Commands:**
-```bash
-make test          # Run tests
-make coverage      # Coverage report
-make run           # Run bot
-make api-spec      # Update the saved API spec from kluvs-api
-```
+The bot uses a small part of that API, on purpose. Discuss it before using new endpoints.
 
-**Environment Variables (for development):**
-```
-ENV=dev
-TEST_GUILD_ID=test_guild_snowflake_id
-DEV_TOKEN=your_discord_bot_token
-DEV_SUPABASE_URL=http://localhost:54321
-DEV_SUPABASE_KEY=your_supabase_anon_key
-GOOGLE_BOOKS_API_KEY=your_google_books_api_key
-SENTRY_DSN=your_sentry_dsn  # Optional: errors are only reported when set
-```
+## Absolute rules
 
-**Environment Variables (for production):**
-```
-TOKEN=your_discord_bot_token
-SUPABASE_URL=your_supabase_url
-SUPABASE_KEY=your_supabase_anon_key
-GOOGLE_BOOKS_API_KEY=your_google_books_api_key
-SENTRY_DSN=your_sentry_dsn  # Optional: errors are only reported when set
-```
+- **Never run the bot or the tests.** The user runs `make run`, `make test` and `make test-integration`. CI runs the tests on every PR to `develop` or `main`.
+- **Never read `.env` files or print secret values.** Refer to settings by name only.
+- **Never bump `version.py`.** The release script does it.
+- **Never edit `api/openapi.json` by hand.** See `.claude/rules/api-client.md`.
+- **Base branch is `develop`.** `main` only receives release merges.
 
-## Architecture
-
-**Cog pattern:** Slash commands organized by functional area:
-- `general_commands.py` — Help, usage, support, donate, feedback, vote, version
-- `session_commands.py` — Reading sessions (view details, due dates, discussions)
-- `member_commands.py` — Join/leave book clubs
-- `admin_commands.py` — Server/club/member/session/discussion management (slash commands)
-
-**Service layer:** `BookClubAPI` (REST client)
-
-**API client:** Custom exceptions, retry logic, guild-aware ops, book search autocomplete
-
-**Database (Supabase):** Servers, Clubs, Members, Sessions, Books, Discussions with Discord event sync
-
-## Project Structure
-
-```
-kluvs-bot/
-├── api/              # Supabase API client
-├── cogs/             # Commands (general, session, member, admin)
-├── events/           # Message handlers
-├── tests/            # Unit tests
-├── utils/            # Utilities
-├── bot.py            # Main bot
-├── config.py         # Config
-└── main.py           # Entry point
-```
-
-## Code Patterns
-
-**Error handling:** Custom exceptions from `api.bookclub_api` (APIError, ResourceNotFoundError). Let them reach the global handler, or call `utils.errors.handle_command_error(interaction, error, "delete the club")`: both tell the user what went wrong and log it. Never show an exception's text to users
-
-**API contract:** `api/openapi.json` is a saved copy of the spec in `kluvs-api`. Never edit it by hand. `tests/test_api_contract.py` runs the commands against it, so add new commands to its `CASES`
-
-**Messages:** Short, plain sentences in sentence case. No emoji or exclamation marks. Say what happened, then what to do next, as in `utils/errors.py`
-
-**Embeds:** Use `utils.embeds.create_embed()` with colors from `utils.constants.COLORS`, include user context in messages
-
-**Slash commands:** Use `@bot.tree.command()` decorator, support autocomplete for book search and discussion selection
-
-**Async:** All commands/interactions are async; use `AsyncMock` in tests for async methods. Most `BookClubAPI` methods are synchronous, so call them with `await asyncio.to_thread(bot.api.get_club, ...)`; a direct call freezes the whole bot
-
-**Logging:** `logging.getLogger("book_club_bot")`, never `print`. Daily rotating logs in `logs/bot.log` with context (guild_id, user_id, member_id). Never log message text, names, or API responses
-
-**Sentry:** `utils.monitoring.report_error(error, **tags)` for unexpected errors that are caught outside `handle_command_error`
-
-## Testing
+## Commands
 
 ```bash
-python tests/run_tests.py              # Run all
-coverage run --source=. tests/run_tests.py && coverage report  # With coverage
-python -m unittest tests.test_bookclub_api  # Specific module
+make install     # create .venv and install dependencies
+make test        # user-run: all tests
+make test-integration  # user-run: commands against a local Supabase from kluvs-backend
+make coverage    # user-run: tests with a coverage report
+make run         # user-run: starts the bot with ENV=dev
+make api-spec    # update the saved API spec from kluvs-api (REF=<sha|branch>, default main)
 ```
 
-## When Working Here
+## Repo map
 
-1. **Always run tests** before changes
-2. **Add tests** for new features
-3. **Follow existing patterns** (cogs, services, API structure)
-4. **Use user-friendly messages** from constants
-5. **Log with context** (guild_id, user_id)
-6. **Update CLAUDE.md** for architecture changes
+| Path | What's there |
+|---|---|
+| `main.py`, `bot.py`, `config.py` | Entry point, bot setup and command sync, settings |
+| `cogs/` | Commands: `admin_commands.py` (servers, clubs, members, sessions, discussions), `session_commands.py`, `member_commands.py` (`/join`, `/leave`), `general_commands.py` |
+| `api/bookclub_api.py` | `BookClubAPI`, the only place that calls the Kluvs API, and its exceptions |
+| `api/openapi.json` | Saved copy of the `kluvs-api` spec |
+| `events/message_handler.py` | Mentions, and welcome messages for new servers and members |
+| `utils/` | `errors.py` (what users see when something fails), `monitoring.py` (Sentry), `constants.py` (shared messages, FAQ links, colors), `datetime_helpers.py`, `embeds.py`, `schedulers.py`, `tutorial.py` (tutorial pages and their buttons) |
+| `tests/` | `unittest` tests, including `test_api_contract.py`. `integration/` runs the commands against a local backend |
+| `tools/` | Release script and changelog |
+| `docs/` | `ADMIN_COMMANDS.md`, `TESTING.md`, `RELEASE_PROCESS.md` |
+
+Details for each area are in `.claude/rules/`. They load when you work on matching files.
+
+## Settings
+
+| Name | Notes |
+|---|---|
+| `TOKEN`, `SUPABASE_URL`, `SUPABASE_KEY` | Production |
+| `DEV_TOKEN`, `DEV_SUPABASE_URL`, `DEV_SUPABASE_KEY` | Used instead of the three above when `ENV=dev` |
+| `TEST_GUILD_ID` | With `ENV=dev`, commands sync to this server only, and right away |
+| `BUG_WEBHOOK_URL`, `FEEDBACK_WEBHOOK_URL` | Where `/bug` and `/feedback` post. Each fails without its own |
+| `BUG_CHANNEL_URL`, `FEEDBACK_CHANNEL_URL` | Optional. Add a button to the channel in the reply |
+| `SENTRY_DSN` | Optional. Errors are only reported when it's set |
+
+**Both Supabase keys must be the service role key.** That's how the backend recognizes the bot. With any other key, commands fail with 401 "Authentication required".
+
+Errors from `ENV=dev` show up as `development` in Sentry. Everything else is `production`.
 
 ## Releasing
 
-`./tools/release-process.sh <version>`, run by the user (see `docs/RELEASE_PROCESS.md`). Never bump `version.py` in a PR
+The user runs `./tools/release-process.sh <version>` (see `docs/RELEASE_PROCESS.md`). The tag creates the GitHub Release but doesn't deploy it: the user deploys to Sparkedhost by hand.
 
-## External Services
-
-- **Discord API** — Bot interface
-- **Supabase** — PostgreSQL + Edge Functions
+Release the backend first when the bot needs a new or changed API operation.

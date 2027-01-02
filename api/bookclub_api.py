@@ -187,11 +187,8 @@ class BookClubAPI:
             AuthenticationError: If there's an authentication issue
             APIError: For other API errors
         """
-        try:
-            server_data = self.get_server(guild_id)
-            return server_data.get('clubs', [])
-        except requests.exceptions.RequestException as e:
-            self._handle_request_error(e, "server", guild_id)
+        server_data = self.get_server(guild_id)
+        return server_data.get('clubs', [])
     
     def update_server(self, guild_id: str, server_name: str) -> Dict:
         """

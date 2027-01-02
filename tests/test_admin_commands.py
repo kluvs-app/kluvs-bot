@@ -858,6 +858,15 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
             self.assertIn("embed", interaction.followup.send.call_args.kwargs)
         self.bot.api.update_member.assert_not_called()
 
+    async def test_member_remove_not_on_kluvs(self):
+        interaction = _make_interaction(user_id="111")
+        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.get_member_by_discord_id.return_value = None
+        member = MagicMock(id=222, display_name="Alice")
+        await self.commands["member_remove"]["func"](interaction, member=member)
+        self.assertIn("**Alice** isn't on Kluvs yet", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_member.assert_not_called()
+
     async def test_member_remove_cancelled(self):
         interaction = _make_interaction(user_id="111")
         self.bot.api.find_club_in_channel.return_value = self.club
@@ -911,6 +920,15 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         member = MagicMock(id=222, display_name="Alice")
         await self.commands["member_role"]["func"](interaction, member=member, role="admin")
         self.assertIn("isn't on Kluvs yet", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_member.assert_not_called()
+
+    async def test_member_role_permission_denied(self):
+        interaction = _make_interaction(user_id="999", is_owner=False)
+        self.bot.api.find_club_in_channel.return_value = self.club
+        self.bot.api.get_member_by_discord_id.return_value = {"id": 9, "clubs": [{"id": "club-1", "role": "member"}]}
+        member = MagicMock(id=222, display_name="Alice")
+        await self.commands["member_role"]["func"](interaction, member=member, role="admin")
+        self.assertIn("club admin or owner", interaction.followup.send.call_args.args[0])
         self.bot.api.update_member.assert_not_called()
 
     async def test_member_role_no_club(self):

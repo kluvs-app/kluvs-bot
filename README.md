@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/kluvs-app/kluvs-bot/workflows/Run%20Tests/badge.svg)](https://github.com/kluvs-app/kluvs-bot/actions)
 [![codecov](https://codecov.io/gh/kluvs-app/kluvs-bot/branch/main/graph/badge.svg)](https://codecov.io/gh/kluvs-app/kluvs-bot)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)](https://www.python.org/downloads/)
 [![Discord.py](https://img.shields.io/badge/discord.py-latest-blue.svg)](https://github.com/Rapptz/discord.py)
 
 <div align="center">
@@ -25,6 +25,7 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 
 ### Reading Commands
 - `/help` — Getting started guide
+- `/tutorial` — Take a quick tour of Kluvs
 - `/usage` — View all available commands
 - `/session` — Show all session details
 - `/book` — Show current book details
@@ -36,9 +37,9 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 - `/leave` — Leave the book club in the current channel
 
 ### Admin Commands
-*Requires guild owner or club admin role*
+*For server managers and club admins. See the [guide](docs/ADMIN_COMMANDS.md) for who can use what.*
 
-**Setup & Server (guild owner only):**
+**Setup & Server:**
 - `/setup` — First-run wizard: register server and create a club
 - `/server_register` — Register this Discord server
 - `/server_update` — Update server name
@@ -46,6 +47,7 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 
 **Club Management:**
 - `/club_create` — Create a new book club
+- `/link_club` — Link a club from the Kluvs dashboard
 - `/club_update` — Update club details (name, channel)
 - `/club_delete` — Delete the club
 
@@ -57,6 +59,7 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 **Session Management:**
 - `/session_create` — Create a reading session
 - `/session_update` — Update session (due date, book)
+- `/session_finish` — Finish the active session and credit its readers
 - `/session_delete` — Delete the active session
 
 **Discussion Management:**
@@ -66,6 +69,7 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 - `/discussion_sync` — Sync discussions to Discord events
 
 **Other:**
+- `/admin_tutorial` — Take a tour of the admin commands
 - `/admin_help` — Show detailed admin command reference
 - `/version` — Display bot version
 
@@ -78,7 +82,7 @@ A focused Discord bot for managing book clubs with session tracking, member mana
 ### Local Development
 
 **Prerequisites:**
-- Python 3.9+
+- Python 3.14
 - Discord Bot Token
 - Supabase Account
 
@@ -91,13 +95,14 @@ make install
 
 **Create `.env` file:**
 ```
-ENV=dev
-TOKEN=your_discord_bot_token
-SUPABASE_URL=your_supabase_url
-SUPABASE_KEY=your_supabase_anon_key
-GOOGLE_BOOKS_API_KEY=your_google_books_api_key
+TEST_GUILD_ID=your_test_server_id
+DEV_TOKEN=your_discord_bot_token
+DEV_SUPABASE_URL=your_supabase_url
+DEV_SUPABASE_KEY=your_supabase_service_role_key
 SENTRY_DSN=your_sentry_dsn  # Optional: error reporting
 ```
+
+`make run` uses these `DEV_` settings. In production, set `TOKEN`, `SUPABASE_URL` and `SUPABASE_KEY` instead. The key must be the service role key: the API rejects the bot with any other. All the settings are listed in [CLAUDE.md](CLAUDE.md#settings).
 
 **Run:**
 ```bash
@@ -106,15 +111,16 @@ make run
 
 **Tests:**
 ```bash
-make test          # Run all tests
-make coverage      # Run with coverage report
+make test              # Run all tests
+make test-integration  # Run the commands against a local Supabase (see docs/TESTING.md)
+make coverage          # Run with coverage report
 ```
 
 ## Architecture
 
 - **discord.py** — Discord bot framework
 - **Supabase** — PostgreSQL database with Edge Functions
-- **Python 3.9+** — Core runtime
+- **Python 3.14** — Core runtime
 
 **Design patterns:**
 - Command cogs organized by functional area

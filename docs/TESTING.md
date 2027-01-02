@@ -33,19 +33,22 @@ We chose `unittest` over pytest because:
 ```
 tests/
 ├── run_tests.py                              # Test runner script
+├── discord_fakes.py                          # Fake Discord users and interactions
+├── test_api_contract.py                      # Every command's API calls, checked against the spec
 ├── test_bookclub_api.py                      # API client tests
 ├── test_session_commands.py                  # Session command tests
 ├── test_message_handler.py                   # Event handler tests
-├── test_message_handler_comprehensive.py     # Comprehensive message handler tests
 ├── test_schedulers.py                        # Scheduled task tests
 ├── test_config.py                            # Configuration tests
+├── test_bot.py                               # Bot setup, command sync and logging tests
 ├── test_embeds.py                            # Embed utility tests
 ├── test_admin_commands.py                    # Admin command tests (slash commands)
 ├── test_general_commands.py                  # General command tests (help, usage, etc.)
 ├── test_general_commands_comprehensive.py    # Comprehensive general command tests
 ├── test_community_commands.py                # Community commands (support, donate, feedback, etc.)
 ├── test_member_commands.py                   # Member command tests (join/leave)
-└── run_tests.py                              # Test runner and discovery
+└── integration/
+    └── test_commands.py                      # Commands against a local Kluvs backend
 ```
 
 ### Test File Naming Convention
@@ -131,6 +134,16 @@ python -m unittest tests.test_bookclub_api.TestBookClubAPI.test_register_server
 python -m unittest tests.test_bookclub_api -v
 ```
 
+### Integration Tests
+These run the real commands against a local Kluvs backend, with only Discord faked. `make test` doesn't include them.
+
+1. In `kluvs-backend`, run `supabase start`. If the tests say the Edge Functions aren't running, also run `deno task serve` there and leave it open.
+2. Here, run `make test-integration`.
+
+They use the keys every local Supabase shares. If yours is different, set `TEST_SUPABASE_URL` and `TEST_SUPABASE_KEY` (the service role key). Any URL that isn't local is refused, because the tests write and delete data.
+
+Each test makes its own server, channel and people, and removes them at the end. The only seed data used is two books.
+
 ### VS Code Integration
 The project is configured for VS Code's built-in test runner:
 
@@ -178,7 +191,7 @@ omit =
     */site-packages/*
     setup.py
     main.py
-    bot.py
+    Makefile
 
 [report]
 precision = 2
@@ -205,7 +218,7 @@ output = coverage.xml
        self.assertEqual(result, expected_value)
    ```
 3. **Use descriptive test names** - `test_user_registration_fails_with_invalid_email`
-4. **Mock external dependencies** - Never make real API calls or database connections
+4. **Mock external dependencies** - Only the integration tests call a real API, and only a local one
 
 ### Testing Discord Commands
 
@@ -364,19 +377,22 @@ def test_handles_404_error(self, mock_get):
 Location: `.github/workflows/run-tests.yml`
 
 **Triggers:**
-- All pull requests to `main` branch
-- All pushes to `main` branch
+- All pull requests to `main` and `develop`
+- All pushes to `main` and `develop`
 
 **What it does:**
-1. Sets up Python 3.9 environment
+1. Sets up the Python version in `.python-version`
 2. Installs dependencies: `make install`
 3. Runs tests with coverage: `make coverage`
 4. Generates coverage XML: `.venv/bin/python -m coverage xml`
 5. Uploads coverage to codecov
 
+A second job, `integration`, starts Supabase from `kluvs-backend`'s `main` branch and runs `make test-integration`.
+
 **Required GitHub Secrets:**
 - `DEV_TOKEN` - Discord bot token (for test environment)
 - `CODECOV_TOKEN` - Codecov upload token
+- `BACKEND_READ_TOKEN` - Fine-grained token with read access to `kluvs-backend`'s contents
 
 ### Codecov Integration
 
@@ -436,16 +452,15 @@ Coverage reports are automatically uploaded to [codecov.io](https://codecov.io) 
 ### What We Don't Test
 
 1. **Entry Points** - `main.py` is just `bot.run()`, not worth testing
-2. **Bot Initialization** - `bot.py` Discord initialization is complex and fragile
-3. **Integration Tests** - We don't test actual Discord connections
-4. **Database Schema** - We test the API client, not Supabase itself
+2. **Discord itself** - We don't test actual Discord connections
+3. **Database Schema** - We test the API client, not Supabase itself
 
 ### Mock vs Real
 
 **We MOCK:**
 - ✅ Discord interactions (commands, messages, events)
 - ✅ HTTP requests (requests.get, requests.post, etc.)
-- ✅ External APIs (Supabase)
+- ✅ External APIs (Supabase), except in the integration tests
 - ✅ Time/randomness (datetime, random)
 - ✅ File I/O operations
 
@@ -519,7 +534,7 @@ def test_something(self):
 - Test error handling
 
 ### DON'T ❌
-- Make real API calls in tests
+- Make real API calls outside `tests/integration/`
 - Share state between tests
 - Test implementation details
 - Write tests that depend on execution order
