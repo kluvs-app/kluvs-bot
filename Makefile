@@ -1,4 +1,4 @@
-.PHONY: help install test coverage coverage-html api-spec clean
+.PHONY: help install test test-integration coverage coverage-html api-spec clean
 
 # Environment variables
 export ENV=dev
@@ -10,6 +10,7 @@ help:
 	@echo "--- Kluvs the Librarian: Command Shortcuts ---"
 	@echo "install        : Create venv and install all dependencies"
 	@echo "test           : Run tests using venv (Matches VS Code)"
+	@echo "test-integration : Run the commands against a local Supabase (start it in kluvs-backend first)"
 	@echo "coverage       : Run tests with terminal coverage report"
 	@echo "run            : Run the bot using the virtual environment"
 	@echo "api-spec       : Update the saved API spec from kluvs-api (REF=<sha|branch>, default main)"
@@ -27,6 +28,9 @@ install: $(VENV)/bin/activate
 
 test: install
 	$(PYTHON) -m unittest discover -v -s ./tests -p "test_*.py"
+
+test-integration: install
+	$(PYTHON) -m unittest discover -v -s ./tests/integration -p "test_*.py"
 
 coverage: install
 	$(PYTHON) -m coverage run --source=. -m unittest discover -s ./tests -p "test_*.py"
