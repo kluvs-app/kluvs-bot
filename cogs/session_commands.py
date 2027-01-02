@@ -22,11 +22,6 @@ def setup_session_commands(bot):
         """
         Helper function to get active session data
         """
-        # Ensure we're in a guild
-        if not interaction.guild_id:
-            await interaction.followup.send("This command only works in a Discord server, not in DMs.")
-            return None, None
-        
         guild_id = str(interaction.guild_id)
         channel_id = str(interaction.channel_id)
         
