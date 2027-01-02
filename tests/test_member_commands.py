@@ -314,6 +314,20 @@ class TestMemberCommands(unittest.IsolatedAsyncioTestCase):
         call_args = interaction.followup.send.call_args
         self.assertIn('not a member', call_args.args[0])
 
+    async def test_leave_command_member_of_another_club(self):
+        """Test the leave command when the user is on Kluvs but not in this club"""
+        self.bot.api.find_club_in_channel = MagicMock(return_value={'id': 'club-1', 'name': 'Test Book Club'})
+        self.bot.api.get_member_by_discord_id = MagicMock(return_value={
+            'id': 'member-1',
+            'clubs': [{'id': 'club-2', 'role': 'member'}]
+        })
+        interaction = AsyncMock()
+
+        await self.commands['leave']['func'](interaction)
+
+        self.assertIn("not a member of **Test Book Club**", interaction.followup.send.call_args.args[0])
+        self.bot.api.update_member.assert_not_called()
+
     async def test_leave_command_no_club_found(self):
         """Test the leave command when no club is found in channel"""
         # Mock API to return no club

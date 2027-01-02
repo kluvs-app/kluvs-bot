@@ -40,6 +40,7 @@ tests/
 ├── test_message_handler.py                   # Event handler tests
 ├── test_schedulers.py                        # Scheduled task tests
 ├── test_config.py                            # Configuration tests
+├── test_bot.py                               # Bot setup, command sync and logging tests
 ├── test_embeds.py                            # Embed utility tests
 ├── test_admin_commands.py                    # Admin command tests (slash commands)
 ├── test_general_commands.py                  # General command tests (help, usage, etc.)
@@ -190,7 +191,7 @@ omit =
     */site-packages/*
     setup.py
     main.py
-    bot.py
+    Makefile
 
 [report]
 precision = 2
@@ -377,7 +378,7 @@ Location: `.github/workflows/run-tests.yml`
 
 **Triggers:**
 - All pull requests to `main` and `develop`
-- All pushes to `main` branch
+- All pushes to `main` and `develop`
 
 **What it does:**
 1. Sets up the Python version in `.python-version`
@@ -451,9 +452,8 @@ Coverage reports are automatically uploaded to [codecov.io](https://codecov.io) 
 ### What We Don't Test
 
 1. **Entry Points** - `main.py` is just `bot.run()`, not worth testing
-2. **Bot Initialization** - `bot.py` Discord initialization is complex and fragile
-3. **Discord itself** - We don't test actual Discord connections
-4. **Database Schema** - We test the API client, not Supabase itself
+2. **Discord itself** - We don't test actual Discord connections
+3. **Database Schema** - We test the API client, not Supabase itself
 
 ### Mock vs Real
 

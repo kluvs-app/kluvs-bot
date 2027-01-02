@@ -68,37 +68,14 @@ class TestBotConfig(unittest.TestCase):
         # Verify debug output
         self.assertIn("Running in development mode", [r.getMessage() for r in logs.records])
 
-    def test_init_missing_token_simulated(self):
-        """Simulate testing configuration validation with missing token
-        
-        Note: This test doesn't actually test the validation logic but
-        demonstrates how it would be tested if possible.
-        """
-        # Since we can't effectively control environment variables in the current setup,
-        # we'll just document how this would be tested
-        print("Skipping token validation test - environment variables can't be effectively controlled")
-        
-        # In a properly isolated test environment, this would be the approach:
-        # with patch.dict(os.environ, {"KEY_WEATHER": "test"}, clear=True):
-        #     with self.assertRaises(ValueError) as context:
-        #         BotConfig()
-        #     self.assertIn("TOKEN environment variable is not set", str(context.exception))
-            
-    def test_init_missing_dev_token_simulated(self):
-        """Simulate testing configuration validation with missing dev token
-        
-        Note: This test doesn't actually test the validation logic but
-        demonstrates how it would be tested if possible.
-        """
-        # Since we can't effectively control environment variables in the current setup,
-        # we'll just document how this would be tested
-        print("Skipping dev token validation test - environment variables can't be effectively controlled")
-        
-        # In a properly isolated test environment, this would be the approach:
-        # with patch.dict(os.environ, {"ENV": "dev", "KEY_WEATHER": "test"}, clear=True):
-        #     with self.assertRaises(ValueError) as context:
-        #         BotConfig()
-        #     self.assertIn("TOKEN environment variable is not set", str(context.exception))
+    @patch('config.load_dotenv')
+    def test_init_missing_token(self, mock_load_dotenv):
+        """Test that the bot won't start without the token for its environment"""
+        for env in ({"DEV_TOKEN": "dev_test_token"}, {"ENV": "dev", "TOKEN": "prod_test_token"}):
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                with self.assertRaises(ValueError) as context:
+                    BotConfig()
+                self.assertIn("TOKEN environment variable is not set", str(context.exception))
 
     @patch('config.load_dotenv')
     @patch.dict(os.environ, {

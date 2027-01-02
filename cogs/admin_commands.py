@@ -1592,8 +1592,6 @@ def setup_admin_commands(bot):
             lines.append(f"Already had events: {', '.join(f'**{t}**' for t in skipped)}")
         if failed:
             lines.append(f"Failed to create: {', '.join(failed)}")
-        if not lines:
-            lines.append("Nothing to sync.")
 
         embed = create_embed(
             title="Discussions synced",

@@ -6,7 +6,6 @@ omit =
     */site-packages/*
     setup.py
     main.py
-    bot.py
     Makefile
 
 [report]
